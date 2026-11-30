@@ -827,45 +827,46 @@ return (
           </button>
         </div>
         <div className="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
-          {filteredParts.map((part) => {
-            const isSelected = part.id === selectedPartId;
-            const isVisible = visibleSubsystems.has(part.subsystem);
-            return (
-              <button
-                key={part.id}
-                onClick={() => {
-                  if (!isVisible) {
-                    setVisibleSubsystems((prev) => new Set(prev).add(part.subsystem));
-                  }
-                  setSelectedPartId(part.id);
-                }}
-                onMouseEnter={() => setHoveredPartId(part.id)}
-                onMouseLeave={() => setHoveredPartId(null)}
-                className={`w-full text-left px-2.5 py-2 rounded-[1px] text-xs transition cursor-pointer border ${isSelected
-                  ? 'bg-[#D4AF37]/15 border-[#D4AF37] text-[#F4F1EA]'
-                  : 'bg-[#0b0b0d] border-transparent hover:border-[#F4F1EA]/15 text-[#F4F1EA]/85'
-                  } ${!isVisible ? 'opacity-40' : ''}`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-2 truncate font-medium">
-                    <span
-                      className="w-1.5 h-1.5 rounded-[1px] shrink-0"
-                      style={{ backgroundColor: SUBSYSTEM_MAP[part.subsystem].color }}
-                    />
-                    <span className="truncate">{part.label}</span>
-                  </span>
-                  {part.isQBranch && (
-                    <span className="px-1 py-0.2 font-mono-bj text-[9px] font-bold bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/45 shrink-0">
-                      007
+          {sidebarOpen &&
+            filteredParts.map((part) => {
+              const isSelected = part.id === selectedPartId;
+              const isVisible = visibleSubsystems.has(part.subsystem);
+              return (
+                <button
+                  key={part.id}
+                  onClick={() => {
+                    if (!isVisible) {
+                      setVisibleSubsystems((prev) => new Set(prev).add(part.subsystem));
+                    }
+                    setSelectedPartId(part.id);
+                  }}
+                  onMouseEnter={() => setHoveredPartId(part.id)}
+                  onMouseLeave={() => setHoveredPartId(null)}
+                  className={`w-full text-left px-2.5 py-2 rounded-[1px] text-xs transition cursor-pointer border ${isSelected
+                    ? 'bg-[#D4AF37]/15 border-[#D4AF37] text-[#F4F1EA]'
+                    : 'bg-[#0b0b0d] border-transparent hover:border-[#F4F1EA]/15 text-[#F4F1EA]/85'
+                    } ${!isVisible ? 'opacity-40' : ''}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 truncate font-medium">
+                      <span
+                        className="w-1.5 h-1.5 rounded-[1px] shrink-0"
+                        style={{ backgroundColor: SUBSYSTEM_MAP[part.subsystem].color }}
+                      />
+                      <span className="truncate">{part.label}</span>
                     </span>
-                  )}
-                </div>
-                <div className="font-mono-bj text-[10px] text-[#F4F1EA]/45 pl-3.5 truncate mt-0.5">
-                  {part.materialLabel}
-                </div>
-              </button>
-            );
-          })}
+                    {part.isQBranch && (
+                      <span className="px-1 py-0.2 font-mono-bj text-[9px] font-bold bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/45 shrink-0">
+                        007
+                      </span>
+                    )}
+                  </div>
+                  <div className="font-mono-bj text-[10px] text-[#F4F1EA]/45 pl-3.5 truncate mt-0.5">
+                    {part.materialLabel}
+                  </div>
+                </button>
+              );
+            })}
         </div>
       </div>
     </aside>
@@ -1186,7 +1187,7 @@ return (
 
     {/* Bottom-Right Interactive Mini 3D Q-Branch Armrest & Gear-Knob Controller */}
     <div
-      className={`transition-all duration-700 ease-out delay-300 ${
+      className={`relative z-30 transition-all duration-700 ease-out delay-300 ${
         introUiReady ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4 pointer-events-none'
       }`}
     >

@@ -42,7 +42,12 @@ export const QBranchMiniController: React.FC<QBranchMiniControllerProps> = ({
   const [collapsed, setCollapsed] = useState(false);
   const [showCoverLid, setShowCoverLid] = useState(false);
   const showCoverLidRef = useRef(showCoverLid);
+  const wakeMiniRenderRef = useRef<((frames?: number) => void) | null>(null);
   showCoverLidRef.current = showCoverLid;
+
+  useEffect(() => {
+    wakeMiniRenderRef.current?.(36);
+  }, [qBranchState, isFiringGuns, showCoverLid]);
 
   const [hoveredControl, setHoveredControl] = useState<{
     label: string;
@@ -149,11 +154,13 @@ export const QBranchMiniController: React.FC<QBranchMiniControllerProps> = ({
       powerPreference: 'high-performance',
     });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
 
@@ -220,6 +227,18 @@ export const QBranchMiniController: React.FC<QBranchMiniControllerProps> = ({
     let hoveredMesh: THREE.Mesh | null = null;
     let pointerDownPos = { x: 0, y: 0 };
     let disposed = false;
+    let animId = 0;
+    let remainingSwitchFrames = 14;
+
+    const wakeLoop = (frames = 28) => {
+      if (disposed) return;
+      remainingSwitchFrames = Math.max(remainingSwitchFrames, frames);
+      renderer.shadowMap.needsUpdate = true;
+      if (animId === 0) {
+        animId = requestAnimationFrame(animate);
+      }
+    };
+    wakeMiniRenderRef.current = wakeLoop;
 
     const setMeshHoverHighlight = (mesh: THREE.Mesh | null, active: boolean) => {
       if (!mesh) return;
@@ -277,6 +296,7 @@ export const QBranchMiniController: React.FC<QBranchMiniControllerProps> = ({
       } else {
         setHoveredControl(null);
       }
+      wakeLoop(12);
     };
 
     const handlePointerLeave = () => {
@@ -285,6 +305,7 @@ export const QBranchMiniController: React.FC<QBranchMiniControllerProps> = ({
       setMeshHoverHighlight(hoveredMesh, false);
       hoveredMesh = null;
       setHoveredControl(null);
+      wakeLoop(18);
     };
 
     const handlePointerDown = (e: PointerEvent) => {
@@ -302,6 +323,7 @@ export const QBranchMiniController: React.FC<QBranchMiniControllerProps> = ({
       }
       onCabinActionRef.current(action);
       setHoveredControl(describeActionStatus(action, qBranchStateRef.current));
+      wakeLoop(36);
     };
 
     const dom = renderer.domElement;
@@ -310,9 +332,8 @@ export const QBranchMiniController: React.FC<QBranchMiniControllerProps> = ({
     dom.addEventListener('pointerdown', handlePointerDown);
     dom.addEventListener('pointerup', handlePointerUp);
 
-    let animId = 0;
     const animate = () => {
-      animId = requestAnimationFrame(animate);
+      animId = 0;
       if (disposed) return;
 
       // In the mini controller, keep the switchboard exposed by default unless the user toggles the leather cover lid
@@ -329,13 +350,27 @@ export const QBranchMiniController: React.FC<QBranchMiniControllerProps> = ({
       tiltGroup.rotation.x += (targetTiltX - tiltGroup.rotation.x) * 0.14;
       tiltGroup.rotation.z += (targetTiltZ - tiltGroup.rotation.z) * 0.14;
 
+      if (remainingSwitchFrames > 0) {
+        remainingSwitchFrames -= 1;
+        renderer.shadowMap.needsUpdate = true;
+      }
+
       renderer.render(scene, camera);
+
+      const tiltMoving =
+        Math.abs(targetTiltX - tiltGroup.rotation.x) > 0.0004 ||
+        Math.abs(targetTiltZ - tiltGroup.rotation.z) > 0.0004;
+
+      if (tiltMoving || remainingSwitchFrames > 0) {
+        animId = requestAnimationFrame(animate);
+      }
     };
-    animate();
+    animId = requestAnimationFrame(animate);
 
     return () => {
       disposed = true;
-      cancelAnimationFrame(animId);
+      wakeMiniRenderRef.current = null;
+      if (animId !== 0) cancelAnimationFrame(animId);
       dom.removeEventListener('pointermove', handlePointerMove);
       dom.removeEventListener('pointerleave', handlePointerLeave);
       dom.removeEventListener('pointerdown', handlePointerDown);

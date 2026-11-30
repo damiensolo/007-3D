@@ -370,6 +370,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
   const cameraGoalRef = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
+  const shadowNeedsUpdateRef = useRef(true);
 
   // Trigger camera transition when requested
   useEffect(() => {
@@ -404,7 +405,10 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
 
     for (const part of parts) {
       const subsystemVisible = vis.has(part.subsystem);
-      part.mesh.visible = subsystemVisible;
+      if (part.mesh.visible !== subsystemVisible) {
+        part.mesh.visible = subsystemVisible;
+        shadowNeedsUpdateRef.current = true;
+      }
       if (!subsystemVisible) continue;
       pickable.push(part.mesh);
 
@@ -426,6 +430,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           mat.userData.origEmissiveIntensity = mat.emissiveIntensity ?? 1;
         }
 
+        const prevTransparent = mat.transparent;
         if (dimmedByIsolation) {
           mat.transparent = true;
           mat.opacity = 0.08;
@@ -449,7 +454,9 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           mat.emissive.copy(mat.userData.origEmissive);
           mat.emissiveIntensity = mat.userData.origEmissiveIntensity;
         }
-        mat.needsUpdate = true;
+        if (mat.transparent !== prevTransparent) {
+          mat.needsUpdate = true;
+        }
       });
     }
     pickableMeshesRef.current = pickable;
@@ -477,6 +484,8 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     renderer.toneMappingExposure = 1.0;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
     container.appendChild(renderer.domElement);
 
     // Neutral Automotive Studio Environment Reflections
@@ -579,26 +588,23 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     };
 
     // Pro Automotive Cyclorama Studio Floor (Polished concrete with blurred real-time planar car reflections + contact AO)
-      const studioFloor = new Reflector(new THREE.CircleGeometry(20, 72), {
-        clipBias: 0.003,
-        textureWidth: Math.min(1024, Math.round(width * 0.75)),
-        textureHeight: Math.min(1024, Math.round(height * 0.75)),
-        multisample: 2,
-        textureWidth: Math.min(512, Math.max(256, Math.round(width * 0.45))),
-        textureHeight: Math.min(512, Math.max(256, Math.round(height * 0.45))),
-        multisample: 0,
-        color: 0x464644,
-        shader: {
-          name: 'PolishedConcreteReflector',
-          uniforms: {
-            color: { value: null },
-            tDiffuse: { value: null },
-            textureMatrix: { value: null },
-            uPoolColor: { value: new THREE.Color('#464644') },
-            uEdgeColor: { value: new THREE.Color('#101012') },
-            uAoStrength: { value: 0.90 },
-          },
-          vertexShader: `
+    const studioFloor = new Reflector(new THREE.CircleGeometry(20, 72), {
+      clipBias: 0.003,
+      textureWidth: Math.min(512, Math.max(256, Math.round(width * 0.45))),
+      textureHeight: Math.min(512, Math.max(256, Math.round(height * 0.45))),
+      multisample: 0,
+      color: 0x464644,
+      shader: {
+        name: 'PolishedConcreteReflector',
+        uniforms: {
+          color: { value: null },
+          tDiffuse: { value: null },
+          textureMatrix: { value: null },
+          uPoolColor: { value: new THREE.Color('#464644') },
+          uEdgeColor: { value: new THREE.Color('#101012') },
+          uAoStrength: { value: 0.90 },
+        },
+        vertexShader: `
           uniform mat4 textureMatrix;
           varying vec4 vUv;
           varying vec3 vWorldPos;
@@ -609,7 +615,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
             gl_Position = projectionMatrix * viewMatrix * wp;
           }
         `,
-          fragmentShader: `
+        fragmentShader: `
           uniform sampler2D tDiffuse;
           uniform vec3 uPoolColor;
           uniform vec3 uEdgeColor;
@@ -637,7 +643,6 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           float fbmConcrete(vec2 p) {
             float v = 0.0;
             float a = 0.5;
-            for (int i = 0; i < 4; i++) {
             for (int i = 0; i < 3; i++) {
               v += a * valueNoise(p);
               p = p * 2.04 + vec2(1.7, 9.2);
@@ -647,13 +652,17 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           }
 
           vec3 sampleFloorRefl(sampler2D tex, vec2 uv) {
-            vec3 c = texture2D(tex, uv).rgb;
+            vec3 c = max(texture2D(tex, uv).rgb, vec3(0.0));
             float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
-            // Suppress bright HDR light/specular glints so only the soft car silhouette reflects
-            float compressed = lum / (1.0 + lum * 3.6);
+            // Soft-knee HDR highlight compression: preserves mid-tone car bodywork & wheel silhouette reflections
+            // while squashing pinpoint light/specular glints so studio lights never reflect on the floor
+            float maxLum = 0.30;
+            float compressed = (lum * maxLum) / (lum + maxLum);
             c *= compressed / max(lum, 0.0001);
-            c = mix(c, vec3(dot(c, vec3(0.3333))), smoothstep(0.10, 0.24, lum) * 0.75);
-            return min(c, vec3(0.26));
+            float satMask = smoothstep(0.08, 0.22, lum);
+            float gray = dot(c, vec3(0.2126, 0.7152, 0.0722));
+            c = mix(c, vec3(gray), satMask * 0.88);
+            return c;
           }
 
           void main() {
@@ -665,7 +674,6 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
             float softHalo = smoothstep(2.35, 0.15, poolDist) * 0.34;
 
             // Polished concrete trowel mottling, mineral aggregate, and micro-grain
-            float trowel = fbmConcrete(p * 0.72 + vec2(fbmConcrete(p * 0.35) * 0.6));
             float trowel = fbmConcrete(p * 0.72 + vec2(valueNoise(p * 0.35) * 0.6));
             float aggregate = fbmConcrete(p * 3.6 + vec2(4.2, -1.8));
             float microSpec = valueNoise(p * 26.0);
@@ -678,7 +686,6 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
             float joint = 1.0 - smoothstep(0.002, 0.011, min(gridDist.x, gridDist.y));
             float jointDarken = 1.0 - joint * 0.22 * clamp(lightPool + softHalo, 0.0, 1.0);
 
-            // Polished concrete grazing Fresnel sheen & subtle overhead softbox specular
             // Polished concrete grazing Fresnel sheen (no bright overhead light hotspot)
             vec3 viewDir = normalize(cameraPosition - vWorldPos);
             vec3 microN = normalize(vec3(
@@ -688,12 +695,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
             ));
             float fresnel = pow(1.0 - max(dot(microN, viewDir), 0.0), 2.8);
             float polishMask = mix(0.55, 1.35, trowel);
-            float sheen = fresnel * lightPool * 0.20 * polishMask;
             float sheen = fresnel * lightPool * 0.18 * polishMask;
-
-            vec3 softboxDir = normalize(vec3(0.14, 0.96, 0.22));
-            float specLobe = pow(max(dot(microN, normalize(softboxDir + viewDir)), 0.0), 26.0);
-            float overheadSheen = specLobe * lightPool * 0.12 * polishMask;
 
             // Analytical soft under-chassis ambient occlusion
             vec2 chassisUv = vec2(p.x / 0.88, p.y / 2.08);
@@ -713,22 +715,10 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
             }
             float totalAO = mix(1.0 - uAoStrength, 1.0, chassisAO) * tireAO;
 
-            // 9-tap blurred planar reflection of the DB5, slightly distorted by concrete micro-roughness
             // 5-tap sub-texel blurred planar reflection of the DB5 (no 3x3 dot-grid artifacts or light glints)
             vec2 projUv = vUv.xy / max(vUv.w, 0.0001);
-            vec2 distOffset = vec2(aggregate - 0.5, trowel - 0.5) * 0.006;
-            float blurRad = 0.0042;
-            vec3 refl = texture2D(tDiffuse, projUv + distOffset).rgb * 0.20;
-            refl += texture2D(tDiffuse, projUv + distOffset + vec2( blurRad, 0.0)).rgb * 0.12;
-            refl += texture2D(tDiffuse, projUv + distOffset + vec2(-blurRad, 0.0)).rgb * 0.12;
-            refl += texture2D(tDiffuse, projUv + distOffset + vec2(0.0,  blurRad)).rgb * 0.12;
-            refl += texture2D(tDiffuse, projUv + distOffset + vec2(0.0, -blurRad)).rgb * 0.12;
-            refl += texture2D(tDiffuse, projUv + distOffset + vec2( blurRad * 0.7,  blurRad * 0.7)).rgb * 0.08;
-            refl += texture2D(tDiffuse, projUv + distOffset + vec2(-blurRad * 0.7,  blurRad * 0.7)).rgb * 0.08;
-            refl += texture2D(tDiffuse, projUv + distOffset + vec2( blurRad * 0.7, -blurRad * 0.7)).rgb * 0.08;
-            refl += texture2D(tDiffuse, projUv + distOffset + vec2(-blurRad * 0.7, -blurRad * 0.7)).rgb * 0.08;
             vec2 distOffset = vec2(aggregate - 0.5, trowel - 0.5) * 0.0045;
-            float blurRad = 0.0016;
+            float blurRad = 0.0015;
             vec3 refl = sampleFloorRefl(tDiffuse, projUv + distOffset) * 0.36;
             refl += sampleFloorRefl(tDiffuse, projUv + distOffset + vec2( blurRad, 0.0)) * 0.16;
             refl += sampleFloorRefl(tDiffuse, projUv + distOffset + vec2(-blurRad, 0.0)) * 0.16;
@@ -737,12 +727,11 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
 
             vec3 litConcrete = uPoolColor * concreteVar * jointDarken;
             vec3 col = mix(uEdgeColor, litConcrete, clamp(lightPool * 0.86 + softHalo, 0.0, 1.0));
-            col += (uPoolColor * 1.15 + vec3(0.02)) * (sheen + overheadSheen);
             col += (uPoolColor * 1.15 + vec3(0.015)) * sheen;
             col *= totalAO;
 
             // Blend subtle satin reflection on top of the concrete
-            float reflMask = mix(0.05, 0.24, fresnel) * polishMask * clamp(lightPool + softHalo * 0.5, 0.0, 1.0) * mix(0.35, 1.0, totalAO);
+            float reflMask = mix(0.06, 0.25, fresnel) * polishMask * clamp(lightPool + softHalo * 0.5, 0.0, 1.0) * mix(0.35, 1.0, totalAO);
             col = mix(col, refl, reflMask);
 
             // Seamless radial fade to studio background at outer edge
@@ -754,238 +743,311 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
             #include <colorspace_fragment>
           }
         `,
-        },
-      });
-      const studioFloorMat = studioFloor.material as THREE.ShaderMaterial;
-      studioFloor.rotation.x = -Math.PI / 2;
-      studioFloor.position.y = 0;
-      scene.add(studioFloor);
+      },
+    });
+    const studioFloorMat = studioFloor.material as THREE.ShaderMaterial;
+    studioFloor.rotation.x = -Math.PI / 2;
+    studioFloor.position.y = 0;
+    scene.add(studioFloor);
 
-      const shadowPlane = new THREE.Mesh(
-        new THREE.PlaneGeometry(24, 24),
-        new THREE.ShadowMaterial({ opacity: 0.45 })
+    const shadowPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(24, 24),
+      new THREE.ShadowMaterial({ opacity: 0.45 })
+    );
+    shadowPlane.rotation.x = -Math.PI / 2;
+    shadowPlane.position.y = 0.001;
+    shadowPlane.receiveShadow = true;
+    scene.add(shadowPlane);
+
+    // Optimize the Reflector pass & mute directional light hotspots during planar floor reflection rendering:
+    // 1) Mutes colored directional lights (goldGlamourLight, crimsonAccentLight, rimLight) during the reflection pass
+    //    so pinpoint yellow/blue light dots never reflect on the concrete floor while preserving the car silhouette reflection.
+    // 2) Skips shadowPlane, enclosed cockpit switches, and occluded interior cabin meshes during the reflection pass (~50% fewer draw calls).
+    const interiorReflectionSkipMeshes: THREE.Mesh[] = [];
+    const savedVis: boolean[] = [];
+    const origFloorBeforeRender = studioFloor.onBeforeRender;
+    studioFloor.onBeforeRender = (
+      rendererInst,
+      sceneInst,
+      cameraInst,
+      geometryInst,
+      materialInst,
+      groupInst
+    ) => {
+      const savedKey = keyLight.intensity;
+      const savedRim = rimLight.intensity;
+      const savedGold = goldGlamourLight.intensity;
+      const savedCrimson = crimsonAccentLight.intensity;
+      const savedHemi = hemiLight.intensity;
+      const savedShadowPlaneVis = shadowPlane.visible;
+      const cabinRoot = cabinRigRef.current?.root;
+      const savedCabinVis = cabinRoot ? cabinRoot.visible : false;
+
+      keyLight.intensity = savedKey * 0.42;
+      rimLight.intensity = savedRim * 0.22;
+      goldGlamourLight.intensity = 0;
+      crimsonAccentLight.intensity = 0;
+      hemiLight.intensity = Math.max(savedHemi, 0.82);
+      shadowPlane.visible = false;
+      if (cabinRoot) cabinRoot.visible = false;
+
+      const skipInterior = explodeRef.current < 0.02 && !leftDoorOpenRef.current && !rightDoorOpenRef.current && !hoodOpenRef.current;
+      if (skipInterior) {
+        for (let i = 0; i < interiorReflectionSkipMeshes.length; i++) {
+          const m = interiorReflectionSkipMeshes[i];
+          savedVis[i] = m.visible;
+          m.visible = false;
+        }
+      }
+
+      origFloorBeforeRender.call(
+        studioFloor,
+        rendererInst,
+        sceneInst,
+        cameraInst,
+        geometryInst,
+        materialInst,
+        groupInst
       );
-      shadowPlane.rotation.x = -Math.PI / 2;
-      shadowPlane.position.y = 0.001;
-      shadowPlane.receiveShadow = true;
-      scene.add(shadowPlane);
 
-      const controls = new OrbitControls(camera, renderer.domElement);
-      controls.enableDamping = true;
-      controls.dampingFactor = 0.06;
-      controls.target.set(0, 0.65, 0);
-      controls.minDistance = 0.25;
-      controls.maxDistance = 14;
-      controls.maxPolarAngle = Math.PI / 2 + 0.15;
-      controls.update();
-      controlsRef.current = controls;
+      keyLight.intensity = savedKey;
+      rimLight.intensity = savedRim;
+      goldGlamourLight.intensity = savedGold;
+      crimsonAccentLight.intensity = savedCrimson;
+      hemiLight.intensity = savedHemi;
+      shadowPlane.visible = savedShadowPlaneVis;
+      if (cabinRoot) cabinRoot.visible = savedCabinVis;
+      if (skipInterior) {
+        for (let i = 0; i < interiorReflectionSkipMeshes.length; i++) {
+          interiorReflectionSkipMeshes[i].visible = savedVis[i];
+        }
+      }
+    };
 
-      controls.addEventListener('start', () => {
-        cameraGoalRef.current = null;
-      });
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.target.set(0, 0.65, 0);
+    controls.minDistance = 0.25;
+    controls.maxDistance = 14;
+    controls.maxPolarAngle = Math.PI / 2 + 0.15;
+    controls.update();
+    controlsRef.current = controls;
 
-      // Load DB5 GLB
-      const loader = new GLTFLoader();
-      let disposed = false;
+    controls.addEventListener('start', () => {
+      cameraGoalRef.current = null;
+    });
 
-      loader.load(
-        '/models/db5.glb',
-        (gltf) => {
-          if (disposed) return;
+    // Load DB5 GLB
+    const loader = new GLTFLoader();
+    let disposed = false;
 
-          const root = gltf.scene;
+    loader.load(
+      '/models/db5.glb',
+      (gltf) => {
+        if (disposed) return;
 
-          // Compute raw bounding box & normalize scale
-          const rawBox = new THREE.Box3().setFromObject(root);
-          const rawSize = new THREE.Vector3();
-          rawBox.getSize(rawSize);
-          const maxDim = Math.max(rawSize.x, rawSize.y, rawSize.z) || 1;
-          const normScale = 4.6 / maxDim;
-          root.scale.setScalar(normScale);
+        const root = gltf.scene;
+
+        // Compute raw bounding box & normalize scale
+        const rawBox = new THREE.Box3().setFromObject(root);
+        const rawSize = new THREE.Vector3();
+        rawBox.getSize(rawSize);
+        const maxDim = Math.max(rawSize.x, rawSize.y, rawSize.z) || 1;
+        const normScale = 4.6 / maxDim;
+        root.scale.setScalar(normScale);
+        root.updateMatrixWorld(true);
+
+        // Align longest horizontal axis to Z
+        if (rawSize.x > rawSize.z) {
+          root.rotation.y = Math.PI / 2;
           root.updateMatrixWorld(true);
+        }
 
-          // Align longest horizontal axis to Z
-          if (rawSize.x > rawSize.z) {
-            root.rotation.y = Math.PI / 2;
-            root.updateMatrixWorld(true);
+        // Verify front/rear orientation using hood vs trunk Z
+        let hoodZ = 0;
+        let trunkZ = 0;
+        root.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            const name = obj.name.toLowerCase();
+            const box = new THREE.Box3().setFromObject(obj);
+            const c = new THREE.Vector3();
+            box.getCenter(c);
+            if (name.includes('hood') && hoodZ === 0) hoodZ = c.z;
+            if (name.includes('trunk') && trunkZ === 0) trunkZ = c.z;
           }
-
-          // Verify front/rear orientation using hood vs trunk Z
-          let hoodZ = 0;
-          let trunkZ = 0;
-          root.traverse((obj) => {
-            if (obj instanceof THREE.Mesh) {
-              const name = obj.name.toLowerCase();
-              const box = new THREE.Box3().setFromObject(obj);
-              const c = new THREE.Vector3();
-              box.getCenter(c);
-              if (name.includes('hood') && hoodZ === 0) hoodZ = c.z;
-              if (name.includes('trunk') && trunkZ === 0) trunkZ = c.z;
-            }
-          });
-          if (hoodZ < trunkZ) {
-            root.rotation.y += Math.PI;
-            root.updateMatrixWorld(true);
-          }
-
-          // Center horizontally at (0,0) and sit tires flush on y = 0.0
-          const alignedBox = new THREE.Box3().setFromObject(root);
-          const alignedCenter = new THREE.Vector3();
-          alignedBox.getCenter(alignedCenter);
-          root.position.x -= alignedCenter.x;
-          root.position.z -= alignedCenter.z;
-          root.position.y -= alignedBox.min.y;
+        });
+        if (hoodZ < trunkZ) {
+          root.rotation.y += Math.PI;
           root.updateMatrixWorld(true);
+        }
 
-          scene.add(root);
+        // Center horizontally at (0,0) and sit tires flush on y = 0.0
+        const alignedBox = new THREE.Box3().setFromObject(root);
+        const alignedCenter = new THREE.Vector3();
+        alignedBox.getCenter(alignedCenter);
+        root.position.x -= alignedCenter.x;
+        root.position.z -= alignedCenter.z;
+        root.position.y -= alignedBox.min.y;
+        root.updateMatrixWorld(true);
 
-          // Final car center for radial fallback
-          const carBox = new THREE.Box3().setFromObject(root);
-          const carCenter = new THREE.Vector3();
-          carBox.getCenter(carCenter);
+        scene.add(root);
 
-          // 1. Find exact world-space centers of the front indicator lights (SM_Roof_101_..._014 & 015)
-          //    and hide the static indicator meshes so our hinged Lucas assemblies replace them cleanly.
-          const leftIndBox = new THREE.Box3();
-          const rightIndBox = new THREE.Box3();
-          const wingBodyMeshes: THREE.Mesh[] = [];
-          const vTemp = new THREE.Vector3();
+        // Final car center for radial fallback
+        const carBox = new THREE.Box3().setFromObject(root);
+        const carCenter = new THREE.Vector3();
+        carBox.getCenter(carCenter);
 
-          root.traverse((obj) => {
-            if (!(obj instanceof THREE.Mesh)) return;
-            const n = obj.name.toLowerCase();
-            if (n.includes('sm_roof_101') && (n.includes('014_glass') || n.includes('015_db5'))) {
-              obj.visible = false;
-              obj.userData.replacedByGunPort = true;
-              const posAttr = obj.geometry.attributes.position;
-              if (posAttr) {
-                obj.updateMatrixWorld(true);
-                for (let vi = 0; vi < posAttr.count; vi++) {
-                  vTemp.fromBufferAttribute(posAttr, vi).applyMatrix4(obj.matrixWorld);
-                  if (vTemp.x < 0) leftIndBox.expandByPoint(vTemp);
-                  else rightIndBox.expandByPoint(vTemp);
-                }
+        // 1. Find exact world-space centers of the front indicator lights (SM_Roof_101_..._014 & 015)
+        //    and hide the static indicator meshes so our hinged Lucas assemblies replace them cleanly.
+        const leftIndBox = new THREE.Box3();
+        const rightIndBox = new THREE.Box3();
+        const wingBodyMeshes: THREE.Mesh[] = [];
+        const vTemp = new THREE.Vector3();
+
+        root.traverse((obj) => {
+          if (!(obj instanceof THREE.Mesh)) return;
+          const n = obj.name.toLowerCase();
+          if (n.includes('sm_roof_101') && (n.includes('014_glass') || n.includes('015_db5'))) {
+            obj.visible = false;
+            obj.userData.replacedByGunPort = true;
+            const posAttr = obj.geometry.attributes.position;
+            if (posAttr) {
+              obj.updateMatrixWorld(true);
+              for (let vi = 0; vi < posAttr.count; vi++) {
+                vTemp.fromBufferAttribute(posAttr, vi).applyMatrix4(obj.matrixWorld);
+                if (vTemp.x < 0) leftIndBox.expandByPoint(vTemp);
+                else rightIndBox.expandByPoint(vTemp);
               }
-            } else if (n.includes('sm_roof_101') && (n.includes('013_db5') || n.includes('011_db5'))) {
-              wingBodyMeshes.push(obj);
             }
-          });
+          } else if (n.includes('sm_roof_101') && (n.includes('013_db5') || n.includes('011_db5'))) {
+            wingBodyMeshes.push(obj);
+          }
+        });
 
-          const leftIndCenter = new THREE.Vector3();
-          const rightIndCenter = new THREE.Vector3();
-          leftIndBox.getCenter(leftIndCenter);
-          rightIndBox.getCenter(rightIndCenter);
+        const leftIndCenter = new THREE.Vector3();
+        const rightIndCenter = new THREE.Vector3();
+        leftIndBox.getCenter(leftIndCenter);
+        rightIndBox.getCenter(rightIndCenter);
 
-          const portRadius = Math.max(
-            0.025,
-            ((leftIndBox.max.x - leftIndBox.min.x) + (rightIndBox.max.x - rightIndBox.min.x)) * 0.25
-          );
+        const portRadius = Math.max(
+          0.025,
+          ((leftIndBox.max.x - leftIndBox.min.x) + (rightIndBox.max.x - rightIndBox.min.x)) * 0.25
+        );
 
-          // Carve circular gun-port holes through the front wing bodywork behind both indicators
-          for (const bodyMesh of wingBodyMeshes) {
-            carveGunPortHoles(bodyMesh, leftIndCenter, rightIndCenter, portRadius * 0.94);
+        // Carve circular gun-port holes through the front wing bodywork behind both indicators
+        for (const bodyMesh of wingBodyMeshes) {
+          carveGunPortHoles(bodyMesh, leftIndCenter, rightIndCenter, portRadius * 0.94);
+        }
+
+        const internalParts: InternalPart[] = [];
+        let idx = 0;
+
+        root.traverse((obj) => {
+          if (!(obj instanceof THREE.Mesh)) return;
+          if (obj.userData.replacedByGunPort) return;
+
+          const rawMats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          const primaryMatName = rawMats[0]?.name || 'Default';
+          const partName = obj.name || `Mesh_${idx}`;
+          const classification = classifyMesh(partName, primaryMatName);
+
+          // Skip shadow casting on enclosed interior cabin meshes to speed up shadow map passes
+          obj.castShadow = classification.subsystem !== 'cabin' && classification.subsystem !== 'qbranch_cockpit';
+          obj.receiveShadow = true;
+
+          if (classification.subsystem === 'cabin' || classification.subsystem === 'powertrain') {
+            interiorReflectionSkipMeshes.push(obj);
           }
 
-          const internalParts: InternalPart[] = [];
-          let idx = 0;
-
-          root.traverse((obj) => {
-            if (!(obj instanceof THREE.Mesh)) return;
-            if (obj.userData.replacedByGunPort) return;
-
-            obj.castShadow = true;
-            obj.receiveShadow = true;
-
-            // Clone materials so each mesh has independent opacity/emissive state
-            const rawMats = Array.isArray(obj.material) ? obj.material : [obj.material];
-            const clonedMats = rawMats.map((m) => {
-              const matName = (m?.name || '').toLowerCase();
-              // Convert factory dark-teal coachwork (MI_1330010001_004) to iconic Aston Martin Silver Birch metallic clearcoat
-              if (matName.includes('1330010001') && m instanceof THREE.MeshStandardMaterial) {
-                const silverBirch = new THREE.MeshPhysicalMaterial({
-                  name: m.name,
-                  color: new THREE.Color('#aeb6bc'),
-                  metalness: 0.82,
-                  roughness: 0.2,
-                  clearcoat: 1.0,
-                  clearcoatRoughness: 0.05,
-                  envMapIntensity: 1.25,
-                  normalMap: m.normalMap,
-                  normalScale: m.normalScale ? m.normalScale.clone() : new THREE.Vector2(1, 1),
-                  aoMap: m.aoMap,
-                  aoMapIntensity: m.aoMapIntensity,
-                  side: m.side,
-                });
-                return silverBirch;
-              }
-              return m.clone();
-            });
-            obj.material = Array.isArray(obj.material) ? clonedMats : clonedMats[0];
-
-            const primaryMatName = rawMats[0]?.name || 'Default';
-            const partName = obj.name || `Mesh_${idx}`;
-            const classification = classifyMesh(partName, primaryMatName);
-
-            // Compute mesh world center
-            const meshBox = new THREE.Box3().setFromObject(obj);
-            const meshCenter = new THREE.Vector3();
-            meshBox.getCenter(meshCenter);
-
-            // Compute radial vector from car center
-            const radial = meshCenter.clone().sub(carCenter);
-            if (radial.lengthSq() < 0.0001) {
-              radial.set(0, 0.2, 0);
-            } else {
-              radial.normalize();
+          // Clone materials so each mesh has independent opacity/emissive state
+          const clonedMats = rawMats.map((m) => {
+            const matName = (m?.name || '').toLowerCase();
+            // Convert factory dark-teal coachwork (MI_1330010001_004) to iconic Aston Martin Silver Birch metallic clearcoat
+            if (matName.includes('1330010001') && m instanceof THREE.MeshStandardMaterial) {
+              const silverBirch = new THREE.MeshPhysicalMaterial({
+                name: m.name,
+                color: new THREE.Color('#aeb6bc'),
+                metalness: 0.82,
+                roughness: 0.2,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.05,
+                envMapIntensity: 1.25,
+                normalMap: m.normalMap,
+                normalScale: m.normalScale ? m.normalScale.clone() : new THREE.Vector2(1, 1),
+                aoMap: m.aoMap,
+                aoMapIntensity: m.aoMapIntensity,
+                side: m.side,
+              });
+              return silverBirch;
             }
-
-            // Combine semantic explosion direction + subtle radial separation (keep main body shell centered)
-            // Convert world-space offset into the mesh parent's local space!
-            const radialScale = classification.subsystem === 'body' && !partName.toLowerCase().includes('roof') ? 0.08 : 0.24;
-            const worldExplodeVec = new THREE.Vector3(...classification.semanticDir)
-              .multiplyScalar(1.15)
-              .addScaledVector(radial, radialScale);
-            // Prevent any exploded part from penetrating the studio floor (y = 0)
-            if (meshBox.min.y + worldExplodeVec.y < 0.025) {
-              worldExplodeVec.y = 0.025 - meshBox.min.y;
-            }
-
-            const parentWorldQuat = new THREE.Quaternion();
-            const parentWorldScale = new THREE.Vector3();
-            const parentWorldPos = new THREE.Vector3();
-            if (obj.parent) {
-              obj.parent.matrixWorld.decompose(parentWorldPos, parentWorldQuat, parentWorldScale);
-            }
-            const localExplodeVec = worldExplodeVec
-              .clone()
-              .applyQuaternion(parentWorldQuat.clone().invert())
-              .divide(parentWorldScale);
-
-            const geo = obj.geometry;
-            const triCount = geo.index
-              ? Math.round(geo.index.count / 3)
-              : Math.round((geo.attributes.position?.count || 0) / 3);
-
-            const id = `part-${idx++}`;
-            obj.userData.partId = id;
-
-            internalParts.push({
-              id,
-              meshName: partName,
-              materialName: primaryMatName,
-              label: classification.label,
-              subsystem: classification.subsystem,
-              materialLabel: classification.materialLabel,
-              isQBranch: Boolean(classification.isQBranch),
-              qBranchNote: classification.qBranchNote,
-              triangleCount: triCount,
-              worldCenter: meshCenter,
-              mesh: obj,
-              basePosition: obj.position.clone(),
-              explodeOffset: localExplodeVec,
-              originalMaterials: clonedMats,
-            });
+            return m.clone();
           });
+          obj.material = Array.isArray(obj.material) ? clonedMats : clonedMats[0];
+
+          // Compute mesh world center & local AABB for fast raycast rejection
+          if (!obj.geometry.boundingBox) {
+            obj.geometry.computeBoundingBox();
+          }
+          const meshBox = new THREE.Box3().setFromObject(obj);
+          const meshCenter = new THREE.Vector3();
+          meshBox.getCenter(meshCenter);
+
+          // Compute radial vector from car center
+          const radial = meshCenter.clone().sub(carCenter);
+          if (radial.lengthSq() < 0.0001) {
+            radial.set(0, 0.2, 0);
+          } else {
+            radial.normalize();
+          }
+
+          // Combine semantic explosion direction + subtle radial separation (keep main body shell centered)
+          // Convert world-space offset into the mesh parent's local space!
+          const radialScale = classification.subsystem === 'body' && !partName.toLowerCase().includes('roof') ? 0.08 : 0.24;
+          const worldExplodeVec = new THREE.Vector3(...classification.semanticDir)
+            .multiplyScalar(1.15)
+            .addScaledVector(radial, radialScale);
+          // Prevent any exploded part from penetrating the studio floor (y = 0)
+          if (meshBox.min.y + worldExplodeVec.y < 0.025) {
+            worldExplodeVec.y = 0.025 - meshBox.min.y;
+          }
+
+          const parentWorldQuat = new THREE.Quaternion();
+          const parentWorldScale = new THREE.Vector3();
+          const parentWorldPos = new THREE.Vector3();
+          if (obj.parent) {
+            obj.parent.matrixWorld.decompose(parentWorldPos, parentWorldQuat, parentWorldScale);
+          }
+          const localExplodeVec = worldExplodeVec
+            .clone()
+            .applyQuaternion(parentWorldQuat.clone().invert())
+            .divide(parentWorldScale);
+
+          const geo = obj.geometry;
+          const triCount = geo.index
+            ? Math.round(geo.index.count / 3)
+            : Math.round((geo.attributes.position?.count || 0) / 3);
+
+          const id = `part-${idx++}`;
+          obj.userData.partId = id;
+
+          internalParts.push({
+            id,
+            meshName: partName,
+            materialName: primaryMatName,
+            label: classification.label,
+            subsystem: classification.subsystem,
+            materialLabel: classification.materialLabel,
+            isQBranch: Boolean(classification.isQBranch),
+            qBranchNote: classification.qBranchNote,
+            triangleCount: triCount,
+            worldCenter: meshCenter,
+            mesh: obj,
+            basePosition: obj.position.clone(),
+            explodeOffset: localExplodeVec,
+            originalMaterials: clonedMats,
+          });
+        });
 
           const leftRig = createBrowningGunRig('left', leftIndCenter, portRadius);
           const rightRig = createBrowningGunRig('right', rightIndCenter, portRadius);
@@ -2107,16 +2169,111 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
             }
           }
 
+          // Snap initial studio lighting & floor colors to active FilmLookMode before compiling/warming up
+          const initLook = filmLookRef.current;
+          const initTgt = lookTargets[initLook];
+          renderer.toneMappingExposure = initTgt.exposure;
+          keyLight.intensity = initTgt.keyInt;
+          keyLight.color.copy(initTgt.keyCol);
+          rimLight.intensity = initTgt.rimInt;
+          rimLight.color.copy(initTgt.rimCol);
+          goldGlamourLight.intensity = initTgt.goldInt;
+          crimsonAccentLight.intensity = initTgt.crimsonInt;
+          hemiLight.intensity = initTgt.hemiInt;
+          (shadowPlane.material as THREE.ShadowMaterial).opacity = initTgt.shadowOp;
+          if (scene.background instanceof THREE.Color) {
+            scene.background.copy(initTgt.bgCol);
+          }
+          if (scene.fog instanceof THREE.FogExp2) {
+            scene.fog.color.copy(initTgt.bgCol);
+          }
+          studioFloorMat.uniforms.uPoolColor.value.copy(
+            initLook === 'technicolor'
+              ? floorPoolTech
+              : initLook === 'subtle'
+                ? floorPoolVintage
+                : floorPoolNeutral
+          );
+          studioFloorMat.uniforms.uEdgeColor.value.copy(initTgt.bgCol);
+
+          const applyInitialIntroCamera = () => {
+            if (!introActiveRef.current || introModeRef.current === 'classic') {
+              camera.position.set(4.2, 2.0, 4.6);
+              controls.target.set(0, 0.65, 0);
+            } else if (introModeRef.current === 'explode') {
+              camera.position.set(4.95, 0.76, 0);
+              controls.target.set(0, 0.62, 0);
+            } else if (introModeRef.current === 'hero') {
+              camera.position.set(0, 0.55, 3.25);
+              controls.target.set(0, 0.52, 0.75);
+            } else if (introModeRef.current === 'xray') {
+              camera.position.set(Math.sin(-2.35) * 5.25, 1.22, Math.cos(-2.35) * 5.25);
+              controls.target.set(0, 0.65, 0);
+            }
+            controls.update();
+          };
+
           partsRef.current = internalParts;
           pickableMeshesRef.current = internalParts.map((p) => p.mesh);
-          onPartsLoaded(
-            internalParts.map(({ mesh: _m, basePosition: _b, explodeOffset: _e, originalMaterials: _o, ...rest }) => rest)
-          );
+
+          if (onLoadProgressRef.current) {
+            onLoadProgressRef.current(92);
+          }
+
+          // Pre-compile WebGL shaders & warm up GPU VBOs/Reflector/shadowMap across front, rear, and Intro start views
+          // while the preloader is still visible, then start animate() after React commits onPartsLoaded.
+          const warmupAndNotify = () => {
+            if (disposed) return;
+            applyInitialIntroCamera();
+            renderer.shadowMap.needsUpdate = true;
+            renderer.compile(scene, camera);
+            let warmupStep = 0;
+            const stepWarmup = () => {
+              if (disposed) return;
+              if (warmupStep === 0) {
+                camera.position.set(4.2, 2.0, 4.6);
+                controls.target.set(0, 0.65, 0);
+                controls.update();
+                renderer.render(scene, camera);
+                if (onLoadProgressRef.current) onLoadProgressRef.current(95);
+              } else if (warmupStep === 1) {
+                camera.position.set(-4.2, 1.8, -4.6);
+                controls.target.set(0, 0.65, 0);
+                controls.update();
+                renderer.render(scene, camera);
+                if (onLoadProgressRef.current) onLoadProgressRef.current(98);
+              } else if (warmupStep === 2) {
+                applyInitialIntroCamera();
+                renderer.shadowMap.needsUpdate = true;
+                renderer.render(scene, camera);
+                if (onLoadProgressRef.current) onLoadProgressRef.current(100);
+              }
+              warmupStep += 1;
+              if (warmupStep < 3) {
+                requestAnimationFrame(stepWarmup);
+                return;
+              }
+              onPartsLoaded(
+                internalParts.map(({ mesh: _m, basePosition: _b, explodeOffset: _e, originalMaterials: _o, ...rest }) => rest)
+              );
+              // Start the live animation clock on the next frame AFTER React finishes committing onPartsLoaded
+              requestAnimationFrame(() => {
+                if (disposed) return;
+                clock.start();
+                introTimer = 0;
+                prevIntroActive = introActiveRef.current;
+                prevIntroNonce = introReplayNonceRef.current;
+                animate();
+              });
+            };
+            requestAnimationFrame(stepWarmup);
+          };
+          requestAnimationFrame(warmupAndNotify);
         },
         (xhr) => {
           if (disposed) return;
           if (xhr.total > 0 && onLoadProgressRef.current) {
-            onLoadProgressRef.current(Math.min(99, Math.round((xhr.loaded / xhr.total) * 100)));
+            onLoadProgressRef.current(Math.min(88, Math.round((xhr.loaded / xhr.total) * 88)));
           }
         },
         (err) => {
@@ -2126,12 +2283,14 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
         }
       );
 
-      // Raycasting for hover & click (throttled to animation frames so high-DPI mice don't raycast 360k triangles 250×/sec)
+      // Raycasting for hover & click (throttled and skipped during intro/orbiting so 360k triangles aren't brute-forced every frame)
       const raycaster = new THREE.Raycaster();
       const pointer = new THREE.Vector2();
       let pointerDownPos = { x: 0, y: 0 };
       let isOrbitDragging = false;
       let hoverRafPending = false;
+      let lastHoverRayTime = 0;
+      let lastHoveredId: string | null = null;
       let latestHoverClientX = 0;
       let latestHoverClientY = 0;
 
@@ -2151,25 +2310,36 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
       };
 
       const handlePointerMove = (e: PointerEvent) => {
+        if (introActiveRef.current) return;
         if (e.buttons !== 0) {
           const dx = e.clientX - pointerDownPos.x;
           const dy = e.clientY - pointerDownPos.y;
           if (Math.hypot(dx, dy) > 4) {
             isOrbitDragging = true;
+            if (lastHoveredId !== null) {
+              lastHoveredId = null;
+              onHoverPart(null);
+            }
             return;
           }
         }
         latestHoverClientX = e.clientX;
         latestHoverClientY = e.clientY;
         if (hoverRafPending) return;
+        const now = performance.now();
+        if (now - lastHoverRayTime < 48) return;
         hoverRafPending = true;
         requestAnimationFrame(() => {
           hoverRafPending = false;
-          if (disposed || isOrbitDragging) return;
+          if (disposed || isOrbitDragging || introActiveRef.current) return;
+          lastHoverRayTime = performance.now();
           const hitObj = getHit(latestHoverClientX, latestHoverClientY)?.object ?? null;
           const hitId = (hitObj?.userData.partId as string) || null;
           renderer.domElement.style.cursor = hitId ? 'pointer' : 'grab';
-          onHoverPart(hitId, hitId ? { x: latestHoverClientX, y: latestHoverClientY } : undefined);
+          if (hitId !== lastHoveredId || hitId !== null) {
+            lastHoveredId = hitId;
+            onHoverPart(hitId, hitId ? { x: latestHoverClientX, y: latestHoverClientY } : undefined);
+          }
         });
       };
 
@@ -2230,6 +2400,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
 
       // Animation loop
       let animId = 0;
+      let frameCount = 0;
       let currentExplode = explodeRef.current;
       let prevExplodeWasZero = false;
       let currentGunDeploy = gunDeployRef.current;
@@ -2240,6 +2411,8 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
       let prevIntroNonce = introReplayNonceRef.current;
       let introTimer = 0;
       let xrayWasApplied = false;
+      let prevGadgetMask = 0;
+      let gadgetShadowHoldTimer = 0;
       const introCamPos = new THREE.Vector3();
       const introCamTarget = new THREE.Vector3();
       const floorPoolNeutral = new THREE.Color('#464644');
@@ -2249,6 +2422,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
 
       const animate = () => {
         animId = requestAnimationFrame(animate);
+        frameCount += 1;
         const dt = clock.getDelta();
         const elapsed = clock.elapsedTime;
 
@@ -2434,6 +2608,10 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
         const targetLeftDoor = leftDoorOpenRef.current ? 1 : 0;
         const targetRightDoor = rightDoorOpenRef.current ? 1 : 0;
         const targetHood = hoodOpenRef.current ? 1 : 0;
+        const panelsMoving =
+          Math.abs(targetLeftDoor - currentLeftDoorOpen) > 0.0001 ||
+          Math.abs(targetRightDoor - currentRightDoorOpen) > 0.0001 ||
+          Math.abs(targetHood - currentHoodOpen) > 0.0001;
         currentLeftDoorOpen += (targetLeftDoor - currentLeftDoorOpen) * 0.1;
         currentRightDoorOpen += (targetRightDoor - currentRightDoorOpen) * 0.1;
         currentHoodOpen += (targetHood - currentHoodOpen) * 0.1;
@@ -2459,6 +2637,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
         // Smoothly lerp gun deployment & firing recoil (with optional Intro B gun reveal override)
         const targetGunDeploy = introGunDeployOverride !== null ? introGunDeployOverride : gunDeployRef.current;
         const effectiveFiring = introIsFiringOverride !== null ? introIsFiringOverride : isFiringGunsRef.current;
+        const gunsMoving = Math.abs(targetGunDeploy - currentGunDeploy) > 0.0005 || effectiveFiring;
         currentGunDeploy += (targetGunDeploy - currentGunDeploy) * (introGunDeployOverride !== null ? 0.28 : 0.14);
         for (const rig of gunRigsRef.current) {
           updateBrowningGunRig(
@@ -2474,123 +2653,124 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           updateQBranchCabinRig(cabinRigRef.current, qBranchStateRef.current);
         }
 
+        const qs = qBranchStateRef.current;
+        const gadgetMask =
+          (qs.oilSlick ? 1 : 0) |
+          (qs.caltrops ? 2 : 0) |
+          (qs.smokeScreen ? 4 : 0) |
+          (qs.frontRam ? 8 : 0) |
+          (qs.rearRam ? 16 : 0) |
+          (qs.tyreSlashers ? 32 : 0) |
+          (qs.roofHatch ? 64 : 0) |
+          (qs.seatEjected ? 128 : 0) |
+          (qs.bulletShield ? 256 : 0);
+        if (gadgetMask !== prevGadgetMask) {
+          prevGadgetMask = gadgetMask;
+          gadgetShadowHoldTimer = 1.8;
+        }
+        if (gadgetShadowHoldTimer > 0) {
+          gadgetShadowHoldTimer = Math.max(0, gadgetShadowHoldTimer - dt);
+        }
+
         if (gadgetsRigRef.current) {
-          updateQBranchGadgetsRig(gadgetsRigRef.current, qBranchStateRef.current, dt);
+          updateQBranchGadgetsRig(gadgetsRigRef.current, qs, dt);
         }
 
         // Smoothly lerp explode factor and snap cleanly to 0 when within epsilon
         const targetExplode = introExplodeOverride !== null ? introExplodeOverride : explodeRef.current;
+        const explodeChanging = Math.abs(targetExplode - currentExplode) > 0.0001;
         currentExplode += (targetExplode - currentExplode) * (introExplodeOverride !== null ? 0.35 : 0.12);
         if (Math.abs(targetExplode - currentExplode) < 0.0005) {
           currentExplode = targetExplode;
         }
 
-        for (const part of partsRef.current) {
-          if (currentExplode === 0) {
-            // Ensure non-animated GLB and procedural sub-parts snap back to their exact 0.0000mm basePosition
-            // while letting animated Q-Branch rigs (guns, cabin switches, gadgets) own their dynamic transforms
-            if (
-              part.subsystem !== 'qbranch_weapons' &&
-              part.subsystem !== 'qbranch_cockpit' &&
-              part.subsystem !== 'qbranch_gadgets'
-            ) {
-              part.mesh.position.copy(part.basePosition);
-            } else if (
-              !part.mesh.parent ||
-              part.mesh.parent.type === 'Group'
-            ) {
-              // Animated groups (roofHatchGroup, passengerSeatGroup, leftOilLampPivot) move the parent Group,
-              // while their child meshes sit at basePosition (0,0,0) when currentExplode === 0
-              if (currentExplode !== 0 || !prevExplodeWasZero) {
-                for (const part of partsRef.current) {
-                  if (currentExplode === 0) {
-                    // Ensure non-animated GLB and procedural sub-parts snap back to their exact 0.0000mm basePosition
-                    // while letting animated Q-Branch rigs (guns, cabin switches, gadgets) own their dynamic transforms
-                    if (
-                      part.mesh.name !== 'Left Taillight Oil Slick Nozzle' &&
-                      !part.label.includes('Oil Slick Nozzle')
-              part.subsystem !== 'qbranch_weapons' &&
-                        part.subsystem !== 'qbranch_cockpit' &&
-                        part.subsystem !== 'qbranch_gadgets'
-            ) {
-        part.mesh.position.copy(part.basePosition);
-  } else if (
-    !part.mesh.parent ||
-    part.mesh.parent.type === 'Group'
-  ) {
-    // Animated groups (roofHatchGroup, passengerSeatGroup, leftOilLampPivot) move the parent Group,
-    // while their child meshes sit at basePosition (0,0,0) when currentExplode === 0
-    if (
-      part.mesh.name !== 'Left Taillight Oil Slick Nozzle' &&
-      !part.label.includes('Oil Slick Nozzle')
-    ) {
-      part.mesh.position.copy(part.basePosition);
-    }
-  }
-  continue;
-}
-continue;
-part.mesh.position
-  .copy(part.basePosition)
-  .addScaledVector(part.explodeOffset, currentExplode);
+        if (currentExplode !== 0 || !prevExplodeWasZero) {
+          for (const part of partsRef.current) {
+            if (currentExplode === 0) {
+              // Ensure non-animated GLB and procedural sub-parts snap back to their exact 0.0000mm basePosition
+              // while letting animated Q-Branch rigs (guns, cabin switches, gadgets) own their dynamic transforms
+              if (
+                part.subsystem !== 'qbranch_weapons' &&
+                part.subsystem !== 'qbranch_cockpit' &&
+                part.subsystem !== 'qbranch_gadgets'
+              ) {
+                part.mesh.position.copy(part.basePosition);
+              } else if (
+                !part.mesh.parent ||
+                part.mesh.parent.type === 'Group'
+              ) {
+                // Animated groups (roofHatchGroup, passengerSeatGroup, leftOilLampPivot) move the parent Group,
+                // while their child meshes sit at basePosition (0,0,0) when currentExplode === 0
+                if (
+                  part.mesh.name !== 'Left Taillight Oil Slick Nozzle' &&
+                  !part.label.includes('Oil Slick Nozzle')
+                ) {
+                  part.mesh.position.copy(part.basePosition);
+                }
+              }
+              continue;
+            }
+            part.mesh.position
+              .copy(part.basePosition)
+              .addScaledVector(part.explodeOffset, currentExplode);
+          }
+
+          for (const comp of companionPartsRef.current) {
+            if (currentExplode === 0) {
+              comp.mesh.position.copy(comp.basePosition);
+            } else {
+              comp.mesh.position
+                .copy(comp.basePosition)
+                .addScaledVector(comp.explodeOffset, currentExplode);
+            }
+          }
+          prevExplodeWasZero = currentExplode === 0;
         }
-part.mesh.position
-  .copy(part.basePosition)
-  .addScaledVector(part.explodeOffset, currentExplode);
-      }
 
-for (const comp of companionPartsRef.current) {
-  if (currentExplode === 0) {
-    comp.mesh.position.copy(comp.basePosition);
-  } else {
-    comp.mesh.position
-      .copy(comp.basePosition)
-      .addScaledVector(comp.explodeOffset, currentExplode);
-    for (const comp of companionPartsRef.current) {
-      if (currentExplode === 0) {
-        comp.mesh.position.copy(comp.basePosition);
-      } else {
-        comp.mesh.position
-          .copy(comp.basePosition)
-          .addScaledVector(comp.explodeOffset, currentExplode);
-      }
-    }
-    prevExplodeWasZero = currentExplode === 0;
-  }
+        // Only update the directional shadow map when geometry actually moves (never during pure camera orbiting)
+        if (
+          shadowNeedsUpdateRef.current ||
+          panelsMoving ||
+          gunsMoving ||
+          (explodeChanging && frameCount % 2 === 0) ||
+          (gadgetMask !== 0 && frameCount % 2 === 0) ||
+          gadgetShadowHoldTimer > 0
+        ) {
+          renderer.shadowMap.needsUpdate = true;
+          shadowNeedsUpdateRef.current = false;
+        }
 
-  // Smoothly lerp camera if a preset/focus goal is active
-  if (cameraGoalRef.current) {
-    camera.position.lerp(cameraGoalRef.current.pos, 0.08);
-    controls.target.lerp(cameraGoalRef.current.target, 0.08);
-    if (
-      camera.position.distanceTo(cameraGoalRef.current.pos) < 0.02 &&
-      controls.target.distanceTo(cameraGoalRef.current.target) < 0.02
-    ) {
-      cameraGoalRef.current = null;
-    }
-  }
+        // Smoothly lerp camera if a preset/focus goal is active
+        if (cameraGoalRef.current) {
+          camera.position.lerp(cameraGoalRef.current.pos, 0.08);
+          controls.target.lerp(cameraGoalRef.current.target, 0.08);
+          if (
+            camera.position.distanceTo(cameraGoalRef.current.pos) < 0.02 &&
+            controls.target.distanceTo(cameraGoalRef.current.target) < 0.02
+          ) {
+            cameraGoalRef.current = null;
+          }
+        }
 
-  controls.update();
-  renderer.render(scene, camera);
-};
+        controls.update();
+        renderer.render(scene, camera);
+      };
 
-animate();
-
-return () => {
-  disposed = true;
-  cancelAnimationFrame(animId);
-  resizeObserver.disconnect();
-  renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
-  renderer.domElement.removeEventListener('pointermove', handlePointerMove);
-  renderer.domElement.removeEventListener('pointerup', handlePointerUp);
-  controls.dispose();
-  studioFloor.dispose();
-  pmremGenerator.dispose();
-  renderer.dispose();
-  if (renderer.domElement.parentNode === container) {
-    container.removeChild(renderer.domElement);
-  }
-};
+      return () => {
+        disposed = true;
+        cancelAnimationFrame(animId);
+        resizeObserver.disconnect();
+        renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
+        renderer.domElement.removeEventListener('pointermove', handlePointerMove);
+        renderer.domElement.removeEventListener('pointerup', handlePointerUp);
+        controls.dispose();
+        studioFloor.dispose();
+        pmremGenerator.dispose();
+        renderer.dispose();
+        if (renderer.domElement.parentNode === container) {
+          container.removeChild(renderer.domElement);
+        }
+      };
   }, []);
 
 return (

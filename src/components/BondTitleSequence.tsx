@@ -113,30 +113,32 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
         } ${fadingOut ? 'opacity-0' : 'opacity-100'}`}
         aria-label="Live 3D 007 Opening Sequence"
       >
-        {/* Minimal Pre-Load Optical Gate before 3D model finishes streaming */}
-        {loading && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#050505] pointer-events-auto">
-            <div className="gf-film-grain absolute inset-0 pointer-events-none" />
-            <div className="relative px-8 py-6 border border-[#D4AF37]/40 bg-[#050505] max-w-sm w-full mx-4 text-center">
-              <div className="font-mono-bj text-[10px] tracking-[0.34em] uppercase text-[#D4AF37]/80 mb-2">
-                Q-BRANCH · 3D STUDIO INITIALIZATION
-              </div>
-              <div className="font-display-bj text-3xl font-bold tracking-[0.18em] text-[#F4F1EA]">
-                ASTON MARTIN DB5
-              </div>
-              <div className="w-full h-[2px] bg-[#F4F1EA]/15 mt-5 overflow-hidden">
-                <div
-                  className="h-full bg-[#D4AF37] transition-all duration-150 ease-out"
-                  style={{ width: `${Math.max(10, loadProgress)}%` }}
-                />
-              </div>
-              <div className="flex items-center justify-between mt-2 font-mono-bj text-[10px] tracking-widest uppercase text-[#F4F1EA]/55">
-                <span>STREAMING COACHWORK</span>
-                <span className="text-[#D4AF37] font-bold">{loadProgress}%</span>
-              </div>
+        {/* Pre-Load Optical Gate with smooth 450ms cross-fade once 3D shaders and warm-up frames finish */}
+        <div
+          className={`absolute inset-0 flex flex-col items-center justify-center bg-[#050505] transition-opacity duration-450 ease-out ${
+            loading ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+          }`}
+        >
+          <div className="gf-film-grain absolute inset-0 pointer-events-none" />
+          <div className="relative px-8 py-6 border border-[#D4AF37]/40 bg-[#050505] max-w-sm w-full mx-4 text-center">
+            <div className="font-mono-bj text-[10px] tracking-[0.34em] uppercase text-[#D4AF37]/80 mb-2">
+              Q-BRANCH · 3D STUDIO INITIALIZATION
+            </div>
+            <div className="font-display-bj text-3xl font-bold tracking-[0.18em] text-[#F4F1EA]">
+              ASTON MARTIN DB5
+            </div>
+            <div className="w-full h-[2px] bg-[#F4F1EA]/15 mt-5 overflow-hidden">
+              <div
+                className="h-full bg-[#D4AF37] transition-all duration-150 ease-out"
+                style={{ width: `${Math.max(10, loadProgress)}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between mt-2 font-mono-bj text-[10px] tracking-widest uppercase text-[#F4F1EA]/55">
+              <span>{loadProgress >= 90 ? 'CALIBRATING STUDIO SHADERS' : 'STREAMING COACHWORK'}</span>
+              <span className="text-[#D4AF37] font-bold">{loadProgress}%</span>
             </div>
           </div>
-        )}
+        </div>
 
         {/* Upper-Left Cinema Title with Staggered Reveal (stays anchored in upper-left) */}
         {!loading && (
