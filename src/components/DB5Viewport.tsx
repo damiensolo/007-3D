@@ -883,7 +883,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           return hits.length > 0 ? hits[0].point.y : fallbackY;
         };
 
-        const armrestZ = -0.06;
+        const armrestZ = -0.02;
         const armrestPos = new THREE.Vector3(0, measureTunnelY(0, armrestZ, 0.44), armrestZ);
         const cabinRig = createQBranchCabinRig(gearPos, armrestPos, gearScale);
         scene.add(cabinRig.root);

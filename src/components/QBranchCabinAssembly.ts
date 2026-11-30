@@ -333,15 +333,13 @@ function createSwitchDeckLabelsTexture(): THREE.CanvasTexture {
     ctx.stroke();
   }
 
-  // Map world switch coordinates (x in [-0.062..+0.062], z in [+0.134..-0.134]) to canvas (512x1024)
+  // Map world switch coordinates (x in [-0.057..+0.057], z in [+0.145..-0.145]) to canvas (512x1024)
   // PlaneGeometry rotated by -Math.PI/2 around X:
   //   local +X (u=1, canvas x=512) -> world +X
   //   local +Y (v=1, canvas y=0)   -> world -Z
   //   local -Y (v=0, canvas y=1024)-> world +Z
-  // Furthermore, when viewed from +Y with camera.up = (0,0,+1), world +X is on screen-LEFT and world -X is on screen-RIGHT,
-  // so we draw the text mirrored horizontally around each plaque center so that every plaque sits at the exact (wx, wz) switch position and reads left-to-right!
-  const toCanvasX = (wx: number) => 256 + (wx / 0.124) * 512;
-  const toCanvasY = (wz: number) => 512 + (wz / 0.268) * 1024;
+  const toCanvasX = (wx: number) => 256 + (wx / 0.114) * 512;
+  const toCanvasY = (wz: number) => 512 + (wz / 0.290) * 1024;
 
   const drawMirroredPlaque = (wx: number, wz: number, text: string, accent = '#e2e8f0') => {
     const cx = toCanvasX(wx);
@@ -366,25 +364,25 @@ function createSwitchDeckLabelsTexture(): THREE.CanvasTexture {
     ctx.restore();
   };
 
-  // Row 1 Toggles (z = +0.104): Oil Slick (+0.028) & Rear Smoke (-0.028)
-  drawMirroredPlaque(0.028, 0.085, 'OIL SLICK', '#fde047');
-  drawMirroredPlaque(-0.028, 0.085, 'SMOKE', '#cbd5e1');
+  // Row 1 Toggles (z = +0.115): Oil Slick (+0.025) & Rear Smoke (-0.025)
+  drawMirroredPlaque(0.025, 0.095, 'OIL SLICK', '#fde047');
+  drawMirroredPlaque(-0.025, 0.095, 'SMOKE', '#cbd5e1');
 
-  // Row 2 Toggles (z = +0.064): Front Ram (+0.028) & Rear Ram (-0.028)
-  drawMirroredPlaque(0.028, 0.045, 'FRONT RAM', '#fca5a5');
-  drawMirroredPlaque(-0.028, 0.045, 'REAR RAM', '#fca5a5');
+  // Row 2 Toggles (z = +0.077): Front Ram (+0.025) & Rear Ram (-0.025)
+  drawMirroredPlaque(0.025, 0.057, 'FRONT RAM', '#fca5a5');
+  drawMirroredPlaque(-0.025, 0.057, 'REAR RAM', '#fca5a5');
 
-  // Row 3 Toggles (z = +0.024): Tyre Slashers (+0.028) & Tire Nails (-0.028)
-  drawMirroredPlaque(0.028, 0.005, 'SLASHER', '#38bdf8');
-  drawMirroredPlaque(-0.028, 0.005, 'NAILS', '#6ee7b7');
+  // Row 3 Toggles (z = +0.039): Tyre Slashers (+0.025) & Tire Nails (-0.025)
+  drawMirroredPlaque(0.025, 0.019, 'SLASHER', '#38bdf8');
+  drawMirroredPlaque(-0.025, 0.019, 'NAILS', '#6ee7b7');
 
-  // Row 4 Rockers (z = -0.028): Wing Guns (+0.028) & Roof Hatch (-0.028)
-  drawMirroredPlaque(0.028, -0.056, 'WING GUNS', '#fdba74');
-  drawMirroredPlaque(-0.028, -0.056, 'ROOF HATCH', '#7dd3fc');
+  // Row 4 Rockers (z = -0.014): Wing Guns (+0.025) & Roof Hatch (-0.025)
+  drawMirroredPlaque(0.025, -0.048, 'WING GUNS', '#fdba74');
+  drawMirroredPlaque(-0.025, -0.048, 'ROOF HATCH', '#7dd3fc');
 
-  // Row 5 Bottom: Revolving Plates E-Gate (+0.028, z = -0.094) & Bullet Shield Rocker (-0.028, z = -0.094)
-  drawMirroredPlaque(0.028, -0.129, 'PLATES 1·2·3', '#fcd34d');
-  drawMirroredPlaque(-0.028, -0.125, 'SHIELD', '#d8b4fe');
+  // Row 5 Bottom: Revolving Plates E-Gate (gateZ = -0.103) & Bullet Shield Rocker (z = -0.096)
+  drawMirroredPlaque(0.025, -0.066, 'PLATES 1·2·3', '#fcd34d');
+  drawMirroredPlaque(-0.025, -0.130, 'SHIELD', '#d8b4fe');
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -550,6 +548,7 @@ export function createQBranchCabinRig(
 
   // Elongated curved tulip profile (y = 0.006 to 0.048, flaring smoothly to 0.0162m shoulder)
   const knobBodyPoints = [
+    new THREE.Vector2(0.0, 0.006),
     new THREE.Vector2(0.0084, 0.006),
     new THREE.Vector2(0.0094, 0.013),
     new THREE.Vector2(0.0114, 0.022),
@@ -569,12 +568,13 @@ export function createQBranchCabinRig(
   );
   knobGroup.add(knobBody);
 
+  // Profile ordered outer-top -> inner-bottom so top/inner dished well faces UP (+Y) toward viewer
   const wellPoints = [
-    new THREE.Vector2(0.002, 0.038),
-    new THREE.Vector2(0.0095, 0.038),
-    new THREE.Vector2(0.0122, 0.044),
-    new THREE.Vector2(0.0138, 0.0482),
     new THREE.Vector2(0.0152, 0.0482),
+    new THREE.Vector2(0.0138, 0.0482),
+    new THREE.Vector2(0.0122, 0.044),
+    new THREE.Vector2(0.0095, 0.038),
+    new THREE.Vector2(0.0, 0.038),
   ];
   const machinedWell = register(
     new THREE.Mesh(new THREE.LatheGeometry(wellPoints, 28), machinedAluMat),
@@ -644,8 +644,8 @@ export function createQBranchCabinRig(
   armrestGroup.position.copy(armrestPos);
   root.add(armrestGroup);
 
-  const boxWidth = 0.144;
-  const boxLen = 0.29;
+  const boxWidth = 0.134;
+  const boxLen = 0.312;
   const boxHeight = 0.082;
   const outerShape = createRoundedRectShape(boxWidth, boxLen, 0.022);
   const innerHole = createRoundedRectShape(boxWidth - 0.022, boxLen - 0.024, 0.012);
@@ -781,48 +781,48 @@ export function createQBranchCabinRig(
       key: 'oilSlick',
       label: 'Oil Slick Toggle Switch',
       note: 'Activates the hinged left rear taillight oil slick dispenser.',
-      x: 0.028,
-      z: 0.104,
+      x: 0.025,
+      z: 0.115,
       color: 0xeab308,
     },
     {
       key: 'smokeScreen',
       label: 'Rear Smoke Screen Toggle Switch',
       note: 'Deploys dense rear exhaust smoke screen.',
-      x: -0.028,
-      z: 0.104,
+      x: -0.025,
+      z: 0.115,
       color: 0x94a3b8,
     },
     {
       key: 'frontRam',
       label: 'Front Battering Ram Toggle Switch',
       note: 'Extends hydraulic front bumper over-rider rams.',
-      x: 0.028,
-      z: 0.064,
+      x: 0.025,
+      z: 0.077,
       color: 0xef4444,
     },
     {
       key: 'rearRam',
       label: 'Rear Battering Ram Toggle Switch',
       note: 'Extends hydraulic rear bumper over-rider rams.',
-      x: -0.028,
-      z: 0.064,
+      x: -0.025,
+      z: 0.077,
       color: 0xef4444,
     },
     {
       key: 'tyreSlashers',
       label: 'Rear Tyre Slasher Toggle Switch',
       note: 'Extends and spins the telescoping 3-eared Roman-chariot knock-off tyre slasher blades from the rear wire-wheel hubs.',
-      x: 0.028,
-      z: 0.024,
+      x: 0.025,
+      z: 0.039,
       color: 0x38bdf8,
     },
     {
       key: 'caltrops',
       label: 'Caltrop / Tire Nails Toggle Switch',
       note: 'Drops the right rear taillight cluster to scatter 4-pointed steel caltrops.',
-      x: -0.028,
-      z: 0.024,
+      x: -0.025,
+      z: 0.039,
       color: 0x10b981,
     },
   ];
@@ -935,24 +935,24 @@ export function createQBranchCabinRig(
       key: 'wingGuns',
       label: 'Front Guns Rocker Switch',
       note: 'Arms and deploys the twin front-wing Browning .30-caliber machine guns.',
-      x: 0.028,
-      z: -0.028,
+      x: 0.025,
+      z: -0.014,
       color: 0xf97316,
     },
     {
       key: 'roofHatch',
       label: 'Roof Hatch Arming Switch',
       note: 'Unlocks the passenger-side ejector seat roof hatch.',
-      x: -0.028,
-      z: -0.028,
+      x: -0.025,
+      z: -0.014,
       color: 0x38bdf8,
     },
     {
       key: 'bulletShield',
       label: 'Bullet Shield Rocker Switch',
       note: 'Raises the armored steel deflector plate behind the rear windscreen.',
-      x: -0.028,
-      z: -0.094,
+      x: -0.025,
+      z: -0.096,
       color: 0xa855f7,
     },
   ];
@@ -1074,17 +1074,17 @@ export function createQBranchCabinRig(
   }
 
   // C. Rear-Right (+X, -Z): CNC-Beveled Aluminum E-Gate Plate & Turned Brass Lever (Revolving Plates 1/2/3)
-  const gateX = 0.028;
-  const gateZ = -0.094;
+  const gateX = 0.025;
+  const gateZ = -0.103;
 
-  const gateOuterShape = createRoundedRectShape(0.046, 0.074, 0.0035);
-  const hw = 0.0036; // E-slot half-width
-  const sxLeft = 0.0074;
-  const sxRight = 0.0146;
-  const tx = -0.013;
-  const by0 = -0.023;
+  const gateOuterShape = createRoundedRectShape(0.044, 0.058, 0.0035);
+  const hw = 0.0034; // E-slot half-width
+  const sxLeft = 0.0068;
+  const sxRight = 0.0138;
+  const tx = -0.0125;
+  const by0 = -0.018;
   const by1 = 0.0;
-  const by2 = 0.023;
+  const by2 = 0.018;
 
   const eVerts = [
     new THREE.Vector2(sxRight, by0 - hw),
@@ -1131,14 +1131,14 @@ export function createQBranchCabinRig(
   // 8 tiny dome-head mounting screws matching reference E-gate corner pairs
   const screwGeo = new THREE.SphereGeometry(0.0013, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2);
   const screwCoords: Array<[number, number]> = [
-    [-0.019, -0.032],
-    [-0.014, -0.032],
-    [0.014, -0.032],
-    [0.019, -0.032],
-    [-0.019, 0.032],
-    [-0.014, 0.032],
-    [0.014, 0.032],
-    [0.019, 0.032],
+    [-0.018, -0.0245],
+    [-0.013, -0.0245],
+    [0.013, -0.0245],
+    [0.018, -0.0245],
+    [-0.018, 0.0245],
+    [-0.013, 0.0245],
+    [0.013, 0.0245],
+    [0.018, 0.0245],
   ];
   for (const [sx, sz] of screwCoords) {
     const screw = new THREE.Mesh(screwGeo, chromeMat);
@@ -1147,9 +1147,9 @@ export function createQBranchCabinRig(
     gateScrews.push(screw);
   }
 
-  // Start in Slot 1 (-Z = -0.023, branch tip X = gateX - 0.010)
+  // Start in Slot 1 (-Z = -0.018, branch tip X = gateX - 0.010)
   const plateLeverGroup = new THREE.Group();
-  plateLeverGroup.position.set(gateX - 0.010, deckY + 0.0015, gateZ - 0.023);
+  plateLeverGroup.position.set(gateX - 0.010, deckY + 0.0015, gateZ - 0.018);
   armrestGroup.add(plateLeverGroup);
 
   const leverStem = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0022, 0.012, 16), chromeMat);
@@ -1212,7 +1212,7 @@ export function updateQBranchCabinRig(
   const btnMat = rig.gearRedButton.material as THREE.MeshPhysicalMaterial;
   btnMat.emissiveIntensity = state.gearButtonPressed ? 1.5 : state.gearCapOpen ? 0.7 : 0.3;
 
-  const targetArmRot = state.armrestOpen ? -Math.PI * 0.6 : 0;
+  const targetArmRot = state.armrestOpen ? -Math.PI * 0.51 : 0;
   rig.armrestLidPivot.rotation.z += (targetArmRot - rig.armrestLidPivot.rotation.z) * lerpFactor;
 
   const toggleKeys: Array<
@@ -1245,11 +1245,11 @@ export function updateQBranchCabinRig(
   }
 
   // Physically constrained E-gate path: slide out to spine X -> slide along spine Z -> slide into target branch X
-  const gateX = 0.028;
-  const gateZ = -0.094;
+  const gateX = 0.025;
+  const gateZ = -0.103;
   const spineX = gateX + 0.011;
   const branchTipX = gateX - 0.010;
-  const slotOffsets = [-0.023, 0, 0.023];
+  const slotOffsets = [-0.018, 0, 0.018];
   const targetZ = gateZ + slotOffsets[state.plateIndex];
 
   const pos = rig.plateLeverGroup.position;
