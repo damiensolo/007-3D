@@ -274,7 +274,7 @@ export function classifyMesh(meshName: string, materialName: string): PartClassi
       qBranchNote: m.includes('rim')
         ? 'Center-lock knock-off hub houses retractable Q-Branch tyre slashers (Goldfinger, 1964).'
         : undefined,
-      semanticDir: [sideX * extraX, -0.08, endZ],
+      semanticDir: [sideX * extraX, 0.05, endZ * 0.45],
     };
   }
 
@@ -319,7 +319,7 @@ export function classifyMesh(meshName: string, materialName: string): PartClassi
       subsystem: 'hood_trunk',
       label: detail,
       materialLabel,
-      semanticDir: [0, 0.95, 0.85],
+      semanticDir: [0, 1.38, 0.32],
     };
   }
 
@@ -340,7 +340,7 @@ export function classifyMesh(meshName: string, materialName: string): PartClassi
       isQBranch: !m.includes('engine'),
       qBranchNote:
         'Rear boot compartment houses the hydraulic bulletproof shield & smoke-screen / oil-slick dispensers.',
-      semanticDir: [0, 0.85, -0.95],
+      semanticDir: [0, 1.08, -0.82],
     };
   }
 
@@ -351,7 +351,7 @@ export function classifyMesh(meshName: string, materialName: string): PartClassi
         subsystem: 'powertrain',
         label: 'Twin Exhaust System',
         materialLabel,
-        semanticDir: [0, -0.65, -0.35],
+        semanticDir: [0, 0.04, -1.45],
       };
     }
     const detail = m.includes('tinfoil')
@@ -365,7 +365,7 @@ export function classifyMesh(meshName: string, materialName: string): PartClassi
       subsystem: 'powertrain',
       label: detail,
       materialLabel,
-      semanticDir: [0, 0.72, 0.48],
+      semanticDir: [0, 0.56, 0.96],
     };
   }
 
@@ -378,7 +378,7 @@ export function classifyMesh(meshName: string, materialName: string): PartClassi
       isQBranch: true,
       qBranchNote:
         'Hydraulic ramming bumper & revolving 3-way license plate mount (BMT 216A / 4711-EA-62 / LU 6789).',
-      semanticDir: [0, -0.08, 1.35],
+      semanticDir: [0, 0.05, 1.55],
     };
   }
 
@@ -389,7 +389,7 @@ export function classifyMesh(meshName: string, materialName: string): PartClassi
       materialLabel,
       isQBranch: true,
       qBranchNote: 'Rear revolving license plate & oil/nail dispenser ports.',
-      semanticDir: [0, -0.08, -1.35],
+      semanticDir: [0, 0.05, -1.55],
     };
   }
 
@@ -405,7 +405,7 @@ export function classifyMesh(meshName: string, materialName: string): PartClassi
       isQBranch: true,
       qBranchNote:
         'Faired-in Lucas headlamps conceal twin retractable .30-caliber Browning machine guns behind the indicators.',
-      semanticDir: [0, 0.1, 1.15],
+      semanticDir: [0, 0.28, 1.12],
     };
   }
 
@@ -418,7 +418,7 @@ export function classifyMesh(meshName: string, materialName: string): PartClassi
           ? 'Tail Lamp Chrome Housings'
           : 'Rear Tail Light Cluster',
       materialLabel,
-      semanticDir: [0, 0.1, -1.15],
+      semanticDir: [0, 0.28, -1.12],
     };
   }
 
@@ -517,7 +517,7 @@ export function classifyMesh(meshName: string, materialName: string): PartClassi
       subsystem: 'doors',
       label: 'Front Windscreen & Quarter Glass',
       materialLabel,
-      semanticDir: [0, 0.75, 0.35],
+      semanticDir: [0, 0.88, -0.12],
     };
   }
 
@@ -527,7 +527,7 @@ export function classifyMesh(meshName: string, materialName: string): PartClassi
       subsystem: 'powertrain',
       label: 'Engine Bay Bulkhead & Liner',
       materialLabel,
-      semanticDir: [0, 0.25, 0.45],
+      semanticDir: [0, 0.16, 0.22],
     };
   }
 

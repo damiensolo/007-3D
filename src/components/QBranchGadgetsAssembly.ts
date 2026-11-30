@@ -1755,25 +1755,29 @@ export function createQBranchGadgetsRig(
         vec3 oilBody = mix(deepCenter, thinAmber, exp(-depth * 2.8) * 0.55);
 
         // Subtle dark-studio sheen & muted meniscus highlight (no glowing orange rim or white spot reflection)
-        float F0 = 0.0362;
-        float fresnel = F0 + (0.16 - F0) * pow(1.0 - ndotv, 4.0);
+        float F0 = 0.042;
+        float fresnel = F0 + (0.18 - F0) * pow(1.0 - ndotv, 3.6);
         vec3 L1 = normalize(vec3(0.22, 0.92, 0.32));
-        float spec1 = pow(max(dot(N, normalize(L1 + V)), 0.0), 36.0);
+        float spec1 = pow(max(dot(N, normalize(L1 + V)), 0.0), 42.0);
         vec3 L2 = normalize(vec3(-0.35, 0.82, -0.44));
-        float spec2 = pow(max(dot(N, normalize(L2 + V)), 0.0), 22.0);
+        float spec2 = pow(max(dot(N, normalize(L2 + V)), 0.0), 18.0);
+        // Subtle overhead softbox reflection across the slick surface
+        float softbox = smoothstep(0.55, 0.96, max(dot(N, normalize(vec3(0.05, 0.96, 0.14) + V)), 0.0));
 
-        vec3 warmEnv = vec3(0.15, 0.14, 0.13) * fresnel;
-        vec3 warmSpec = vec3(0.25, 0.21, 0.16) * (spec1 * 0.22 + spec2 * 0.10);
+        vec3 warmEnv = vec3(0.22, 0.21, 0.20) * fresnel;
+        vec3 warmSpec = vec3(0.26, 0.23, 0.19) * (spec1 * 0.42 + spec2 * 0.20 + softbox * 0.09);
         vec3 col = clamp(oilBody + warmEnv + warmSpec, 0.0, 0.28);
 
         gl_FragColor = vec4(col, 0.97);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
 
   const oilPuddle = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 5.4), oilPuddleMat);
   oilPuddle.rotation.x = -Math.PI / 2;
-  oilPuddle.position.set(0.60, 0.023, -3.90);
+  oilPuddle.position.set(0.60, 0.003, -3.90);
   oilPuddle.renderOrder = 1;
   root.add(oilPuddle);
 
@@ -2189,15 +2193,15 @@ export function updateQBranchGadgetsRig(
 
     // Stage 1: Ballistic roof panel flight & ground impact
     if (!rig.roofSettled) {
-      if (rig.roofPos.y > 0.036 || rig.roofVel.y > 0) {
+      if (rig.roofPos.y > 0.016 || rig.roofVel.y > 0) {
         rig.roofVel.y -= 9.81 * safeDt;
         rig.roofPos.addScaledVector(rig.roofVel, safeDt);
         rig.roofRot.x += rig.roofAngVel.x * safeDt;
         rig.roofRot.y += rig.roofAngVel.y * safeDt;
         rig.roofRot.z += rig.roofAngVel.z * safeDt;
 
-        if (rig.roofPos.y <= 0.035) {
-          rig.roofPos.y = 0.035;
+        if (rig.roofPos.y <= 0.015) {
+          rig.roofPos.y = 0.015;
           rig.roofBounces++;
           if (Math.abs(rig.roofVel.y) > 0.7 && rig.roofBounces <= 2) {
             rig.roofVel.y = Math.abs(rig.roofVel.y) * 0.28;
@@ -2564,8 +2568,8 @@ export function updateQBranchGadgetsRig(
       d.age += safeDt;
       d.vel.y -= 3.8 * safeDt;
       d.pos.addScaledVector(d.vel, safeDt);
-      if (d.pos.y <= 0.025 || d.age >= d.life) {
-        if (d.pos.y <= 0.025) {
+      if (d.pos.y <= 0.005 || d.age >= d.life) {
+        if (d.pos.y <= 0.005) {
           rig.oilImpact.set(d.pos.x, d.pos.z, 0);
           let merged = false;
           for (const mb of rig.oilMetaballs) {
@@ -2693,8 +2697,8 @@ export function updateQBranchGadgetsRig(
           c.rot.y += c.angVel.y * safeDt;
           c.rot.z += c.angVel.z * safeDt;
 
-          if (c.pos.y <= 0.029) {
-            c.pos.y = 0.029;
+          if (c.pos.y <= 0.009) {
+            c.pos.y = 0.009;
             c.bounces++;
             // Hardened 4-spike steel tetrahedron hitting asphalt: off-axis spike contact imparts realistic lateral ricochet
             if (Math.abs(c.vel.y) > 0.32 && c.bounces <= 4) {
@@ -2717,7 +2721,7 @@ export function updateQBranchGadgetsRig(
           }
         } else {
           // Ground skitter phase: caltrop slides and rocks to a stop on its 3 base spikes with 1 spike pointing straight up
-          c.pos.y = 0.029;
+          c.pos.y = 0.009;
           const slideFriction = Math.exp(-6.5 * safeDt);
           c.vel.x *= slideFriction;
           c.vel.z *= slideFriction;

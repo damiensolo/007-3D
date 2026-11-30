@@ -23,7 +23,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { DB5Part, DB5Viewport, FilmLookMode } from './components/DB5Viewport';
+import { DB5Part, DB5Viewport, FilmLookMode, IntroMode } from './components/DB5Viewport';
 import {
   CabinSubPart,
   QBranchGadgetKey,
@@ -44,7 +44,11 @@ export function App() {
   const [parts, setParts] = useState<DB5Part[]>([]);
   const [loading, setLoading] = useState(true);
   const [showTitles, setShowTitles] = useState(true);
-  const handleTitlesComplete = useCallback(() => setShowTitles(false), []);
+  const [introUiReady, setIntroUiReady] = useState(false);
+  const handleTitlesComplete = useCallback(() => {
+    setIntroUiReady(true);
+    setShowTitles(false);
+  }, []);
   const [loadProgress, setLoadProgress] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -83,6 +87,8 @@ export function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [filmLook, setFilmLook] = useState<FilmLookMode>('subtle');
+  const [introMode, setIntroMode] = useState<IntroMode>('explode');
+  const [introReplayNonce, setIntroReplayNonce] = useState(0);
   const [irisFlashKey, setIrisFlashKey] = useState(0);
   const [cameraTargetRequest, setCameraTargetRequest] = useState<{
     position: [number, number, number];
@@ -102,6 +108,23 @@ export function App() {
     audio.volume = audioVolume;
     audio.muted = isMutedAudio;
   }, [audioVolume, isMutedAudio]);
+
+  const handleSelectAndPlayIntro = useCallback(
+    (mode: IntroMode) => {
+      setIntroMode(mode);
+      setIntroReplayNonce((n) => n + 1);
+      setIntroUiReady(false);
+      playBondSfx('titles-sting', audioVolume, isMutedAudio);
+      setShowTitles(true);
+    },
+    [audioVolume, isMutedAudio]
+  );
+
+  const handleCycleIntroMode = useCallback(() => {
+    const order: IntroMode[] = ['explode', 'hero', 'xray', 'classic'];
+    const next = order[(order.indexOf(introMode) + 1) % order.length];
+    handleSelectAndPlayIntro(next);
+  }, [introMode, handleSelectAndPlayIntro]);
 
   const handleCycleFilmLook = useCallback(() => {
     setFilmLook((prev) => {
@@ -454,7 +477,11 @@ return (
             </>
           )}
           {/* 1.66:1 European Theatrical Flat Aspect Frame Calibration Ticks */}
-          <div className="hidden xl:flex absolute top-6 left-1/2 -translate-x-1/2 items-center gap-3 px-2.5 py-0.5 bg-[#0c0c0f]/85 border border-[#D4AF37]/35 font-mono-bj text-[9px] tracking-[0.26em] text-[#D4AF37]/85">
+          <div
+            className={`hidden xl:flex absolute top-6 left-1/2 -translate-x-1/2 items-center gap-3 px-2.5 py-0.5 bg-[#0c0c0f]/85 border border-[#D4AF37]/35 font-mono-bj text-[9px] tracking-[0.26em] text-[#D4AF37]/85 transition-all duration-700 ease-out delay-75 ${
+              introUiReady ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-2'
+            }`}
+          >
             <span>35MM EASTMAN</span>
             <span className="text-[#F4F1EA]/30">·</span>
             <span>1.66:1 FLAT</span>
@@ -477,7 +504,9 @@ return (
 
     {/* Top-Right Soundtrack & Replay Titles Pill */}
     <div
-      className="absolute top-6 right-6 z-30 flex items-center gap-2.5 px-3 py-1.5 gf-panel"
+      className={`absolute top-6 right-6 z-30 flex items-center gap-2.5 px-3 py-1.5 gf-panel transition-all duration-700 ease-out ${
+        introUiReady ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-3 pointer-events-none'
+      }`}
       title="Background Soundtrack (Pixabay Free License · Auto-Loop)"
     >
       <div className="hidden md:flex items-center gap-1 pr-1 border-r border-[#F4F1EA]/15" aria-hidden="true">
@@ -552,15 +581,33 @@ return (
       </button>
 
       <button
+        onClick={handleCycleIntroMode}
+        className="flex items-center gap-1 px-1.5 py-0.5 rounded-[1px] font-mono-bj text-[10px] font-bold uppercase tracking-wider text-[#F4F1EA]/85 border border-[#F4F1EA]/20 hover:border-[#D4AF37] hover:text-[#D4AF37] transition cursor-pointer"
+        title="Compare Intro Versions (A: Explode · B: Hero · C: X-Ray · D: 1964 Classic)"
+      >
+        <span>
+          {introMode === 'explode'
+            ? 'INTRO A'
+            : introMode === 'hero'
+              ? 'INTRO B'
+              : introMode === 'xray'
+                ? 'INTRO C'
+                : 'INTRO D'}
+        </span>
+      </button>
+
+      <button
         onClick={() => {
+          setIntroReplayNonce((n) => n + 1);
+          setIntroUiReady(false);
           playBondSfx('titles-sting', audioVolume, isMutedAudio);
           setShowTitles(true);
         }}
         className="flex items-center gap-1 px-1.5 py-0.5 rounded-[1px] font-mono-bj text-[10px] font-bold uppercase tracking-wider text-[#D4AF37] border border-[#D4AF37]/40 hover:bg-[#D4AF37] hover:text-[#050505] transition cursor-pointer"
-        title="Replay 007 Opening Title Sequence"
+        title="Replay Selected 007 Opening Intro"
       >
         <Film className="w-3 h-3" />
-        <span className="hidden sm:inline">TITLES</span>
+        <span className="hidden sm:inline">REPLAY</span>
       </button>
     </div>
 
@@ -576,6 +623,9 @@ return (
       isolatedPartId={isolatedPartId}
       qBranchHighlight={qBranchHighlight}
       filmLook={filmLook}
+      introMode={introMode}
+      introActive={showTitles}
+      introReplayNonce={introReplayNonce}
       cameraTargetRequest={cameraTargetRequest}
       onPartsLoaded={handlePartsLoaded}
       onLoadProgress={handleLoadProgress}
@@ -584,13 +634,15 @@ return (
       onCabinAction={handleCabinAction}
     />
 
-    {/* 007 Opening Title Sequence & Loader (Binder × Brownjohn × Kleinman) */}
+    {/* 007 Opening Title Sequence & Loader (A: Live 3D Explode, B: Live 3D Hero, C: Live 3D X-Ray, D: 1964 Classic) */}
     {showTitles && (
       <BondTitleSequence
+        introMode={introMode}
         loading={loading}
         loadProgress={loadProgress}
         isPlayingAudio={isPlayingAudio}
         onToggleAudio={togglePlayAudio}
+        onSelectIntroMode={handleSelectAndPlayIntro}
         onComplete={handleTitlesComplete}
       />
     )}
@@ -638,7 +690,9 @@ return (
     {!sidebarOpen && (
       <button
         onClick={() => setSidebarOpen(true)}
-        className="absolute top-6 left-6 z-20 flex items-center gap-2 px-3 py-2 gf-panel-gold hover:bg-[#121214] text-xs font-display-bj tracking-[0.16em] text-[#F4F1EA] transition cursor-pointer"
+        className={`absolute top-6 left-6 z-20 flex items-center gap-2 px-3 py-2 gf-panel-gold hover:bg-[#121214] text-xs font-display-bj tracking-[0.16em] text-[#F4F1EA] transition-all duration-700 ease-out delay-150 cursor-pointer ${
+          introUiReady ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-3 pointer-events-none'
+        }`}
       >
         <Layers className="w-4 h-4 text-[#D4AF37]" />
         <span>DB5 ATLAS</span>
@@ -909,8 +963,9 @@ return (
 
     {/* Bottom Floating Control Dock (Collapsible Views & Controls) */}
     <div
-      className={`absolute bottom-6 z-20 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 w-max max-w-[calc(100vw-3rem)] ${sidebarOpen ? 'lg:left-[calc(50%+3.5rem)] lg:max-w-[calc(100vw-38rem)]' : 'lg:max-w-[calc(100vw-19rem)]'
-        }`}
+      className={`absolute bottom-6 z-20 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 w-max max-w-[calc(100vw-3rem)] transition-all duration-700 ease-out delay-200 ${
+        sidebarOpen ? 'lg:left-[calc(50%+3.5rem)] lg:max-w-[calc(100vw-38rem)]' : 'lg:max-w-[calc(100vw-19rem)]'
+      } ${introUiReady ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-3 pointer-events-none'}`}
     >
       {!controlsOpen ? (
         <button
@@ -1130,12 +1185,18 @@ return (
     </div>
 
     {/* Bottom-Right Interactive Mini 3D Q-Branch Armrest & Gear-Knob Controller */}
-    <QBranchMiniController
-      qBranchState={qBranchState}
-      isFiringGuns={isFiringGuns}
-      onCabinAction={handleCabinAction}
-      onResetAllGadgets={handleResetAllGadgets}
-    />
+    <div
+      className={`transition-all duration-700 ease-out delay-300 ${
+        introUiReady ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4 pointer-events-none'
+      }`}
+    >
+      <QBranchMiniController
+        qBranchState={qBranchState}
+        isFiringGuns={isFiringGuns}
+        onCabinAction={handleCabinAction}
+        onResetAllGadgets={handleResetAllGadgets}
+      />
+    </div>
   </div>
 );
 }
