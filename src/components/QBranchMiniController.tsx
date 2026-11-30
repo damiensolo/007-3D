@@ -358,7 +358,7 @@ export const QBranchMiniController: React.FC<QBranchMiniControllerProps> = ({
 
   if (collapsed) {
     return (
-      <div className="fixed bottom-4 right-4 z-30">
+      <div className="fixed bottom-6 right-6 z-30">
         <button
           onClick={() => setCollapsed(false)}
           className="flex items-center gap-2.5 px-3.5 py-2.5 gf-panel-gold hover:bg-[#121214] font-display-bj text-xs font-bold tracking-[0.16em] text-[#F4F1EA] transition cursor-pointer"
@@ -379,7 +379,7 @@ export const QBranchMiniController: React.FC<QBranchMiniControllerProps> = ({
 
   return (
     <aside
-      className="fixed bottom-4 right-4 z-30 w-[224px] flex flex-col gf-panel-gold overflow-hidden select-none"
+      className="fixed bottom-6 right-6 z-30 w-[224px] flex flex-col gf-panel overflow-hidden select-none"
       aria-label="Interactive 3D Q-Branch Armrest Controller"
     >
       {/* Top Header Bar */}

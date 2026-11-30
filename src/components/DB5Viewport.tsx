@@ -37,6 +37,8 @@ interface InternalPart extends DB5Part {
   originalMaterials: THREE.Material[];
 }
 
+export type FilmLookMode = 'original' | 'subtle' | 'technicolor';
+
 interface DB5ViewportProps {
   explode: number;
   gunDeploy: number;
@@ -47,6 +49,7 @@ interface DB5ViewportProps {
   hoveredPartId: string | null;
   isolatedPartId: string | null;
   qBranchHighlight: boolean;
+  filmLook?: FilmLookMode;
   cameraTargetRequest: { position: [number, number, number]; target: [number, number, number]; nonce: number } | null;
   onPartsLoaded: (parts: DB5Part[], loadError?: string) => void;
   onLoadProgress?: (percent: number) => void;
@@ -292,6 +295,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
   hoveredPartId,
   isolatedPartId,
   qBranchHighlight,
+  filmLook = 'subtle',
   cameraTargetRequest,
   onPartsLoaded,
   onLoadProgress,
@@ -313,6 +317,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
   const hoveredPartIdRef = useRef(hoveredPartId);
   const isolatedPartIdRef = useRef(isolatedPartId);
   const qBranchHighlightRef = useRef(qBranchHighlight);
+  const filmLookRef = useRef<FilmLookMode>(filmLook);
 
   explodeRef.current = explode;
   gunDeployRef.current = gunDeploy;
@@ -325,6 +330,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
   hoveredPartIdRef.current = hoveredPartId;
   isolatedPartIdRef.current = isolatedPartId;
   qBranchHighlightRef.current = qBranchHighlight;
+  filmLookRef.current = filmLook;
 
   const partsRef = useRef<InternalPart[]>([]);
   const companionPartsRef = useRef<
@@ -478,6 +484,68 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     const rimLight = new THREE.DirectionalLight(0xe2e8f0, 0.85);
     rimLight.position.set(-6, 4, -5);
     scene.add(rimLight);
+
+    // 1964 Goldfinger / Ted Moore & Ken Adam 3-Strip Technicolor Glamour Lights (animated by filmLook)
+    const goldGlamourLight = new THREE.DirectionalLight(0xffb703, 0.0);
+    goldGlamourLight.position.set(-4.8, 2.4, 5.2);
+    scene.add(goldGlamourLight);
+
+    const crimsonAccentLight = new THREE.DirectionalLight(0xd62828, 0.0);
+    crimsonAccentLight.position.set(4.5, 1.6, -5.2);
+    scene.add(crimsonAccentLight);
+
+    const lookTargets: Record<
+      FilmLookMode,
+      {
+        exposure: number;
+        keyInt: number;
+        keyCol: THREE.Color;
+        rimInt: number;
+        rimCol: THREE.Color;
+        goldInt: number;
+        crimsonInt: number;
+        hemiInt: number;
+        shadowOp: number;
+        bgCol: THREE.Color;
+      }
+    > = {
+      original: {
+        exposure: 1.0,
+        keyInt: 1.85,
+        keyCol: new THREE.Color(0xffffff),
+        rimInt: 0.85,
+        rimCol: new THREE.Color(0xe2e8f0),
+        goldInt: 0.0,
+        crimsonInt: 0.0,
+        hemiInt: 0.55,
+        shadowOp: 0.45,
+        bgCol: new THREE.Color('#090b0f'),
+      },
+      subtle: {
+        exposure: 1.12,
+        keyInt: 2.48,
+        keyCol: new THREE.Color(0xfff2d0),
+        rimInt: 1.18,
+        rimCol: new THREE.Color(0x38bdf8),
+        goldInt: 0.72,
+        crimsonInt: 0.0,
+        hemiInt: 0.32,
+        shadowOp: 0.68,
+        bgCol: new THREE.Color('#050506'),
+      },
+      technicolor: {
+        exposure: 1.18,
+        keyInt: 2.75,
+        keyCol: new THREE.Color(0xffe19c),
+        rimInt: 1.55,
+        rimCol: new THREE.Color(0x00b4d8),
+        goldInt: 1.12,
+        crimsonInt: 0.48,
+        hemiInt: 0.28,
+        shadowOp: 0.74,
+        bgCol: new THREE.Color('#060504'),
+      },
+    };
 
     // Subtle Blueprint Floor Grid + Shadow Receiver
     const grid = new THREE.GridHelper(18, 36, 0x334155, 0x1e293b);
@@ -1950,6 +2018,23 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
       const dt = clock.getDelta();
       const elapsed = clock.elapsedTime;
 
+      // Smoothly transition 3D studio lighting across the 3 FilmLookMode presets ('original' | 'subtle' | 'technicolor')
+      const tgt = lookTargets[filmLookRef.current];
+      const lerpAlpha = 0.08;
+      renderer.toneMappingExposure = THREE.MathUtils.lerp(renderer.toneMappingExposure, tgt.exposure, lerpAlpha);
+      keyLight.intensity = THREE.MathUtils.lerp(keyLight.intensity, tgt.keyInt, lerpAlpha);
+      keyLight.color.lerp(tgt.keyCol, lerpAlpha);
+      rimLight.intensity = THREE.MathUtils.lerp(rimLight.intensity, tgt.rimInt, lerpAlpha);
+      rimLight.color.lerp(tgt.rimCol, lerpAlpha);
+      goldGlamourLight.intensity = THREE.MathUtils.lerp(goldGlamourLight.intensity, tgt.goldInt, lerpAlpha);
+      crimsonAccentLight.intensity = THREE.MathUtils.lerp(crimsonAccentLight.intensity, tgt.crimsonInt, lerpAlpha);
+      hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, tgt.hemiInt, lerpAlpha);
+      const shMat = shadowPlane.material as THREE.ShadowMaterial;
+      shMat.opacity = THREE.MathUtils.lerp(shMat.opacity, tgt.shadowOp, lerpAlpha);
+      if (scene.background instanceof THREE.Color) {
+        scene.background.lerp(tgt.bgCol, lerpAlpha);
+      }
+
       // Smoothly swing left & right doors and forward-hinged hood open/closed around their hinges
       const targetLeftDoor = leftDoorOpenRef.current ? 1 : 0;
       const targetRightDoor = rightDoorOpenRef.current ? 1 : 0;
@@ -2077,5 +2162,18 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     };
   }, []);
 
-  return <div ref={containerRef} className="w-full h-full relative select-none" />;
+  return (
+    <div
+      ref={containerRef}
+      className="w-full h-full relative select-none transition-[filter] duration-500"
+      style={{
+        filter:
+          filmLook === 'technicolor'
+            ? 'contrast(1.16) saturate(1.46) sepia(0.14) hue-rotate(-3deg) brightness(1.03)'
+            : filmLook === 'subtle'
+              ? 'contrast(1.08) saturate(1.22) sepia(0.06)'
+              : 'none',
+      }}
+    />
+  );
 };

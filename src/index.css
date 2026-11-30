@@ -4,9 +4,12 @@
   --gf-black: #050505;
   --gf-noir: #0b0b0c;
   --gf-bone: #F4F1EA;
+  --gf-cream: #F6EFE0;
+  --gf-gold-deep: #C9A227;
   --gf-gold: #D4AF37;
   --gf-gold-bright: #E6C75A;
   --gf-red: #C42B2B;
+  --gf-teal: #1496B8;
   --gf-orange: #D96B27;
 }
 
@@ -51,25 +54,137 @@
   font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
 }
 
-/* Sharp Bauhaus Noir Panel (Zero glassmorphic blur, crisp hairline border) */
+.font-serif-bj {
+  font-family: 'Cormorant Garamond', Georgia, serif;
+}
+
+/* Sharp Bauhaus Noir Panel (Consistent subtle charcoal-grey hierarchy across all film modes) */
 .gf-panel {
-  background-color: rgba(5, 5, 5, 0.94);
-  border: 1px solid rgba(244, 241, 234, 0.16);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(212, 175, 55, 0.14);
+  background-color: rgba(12, 12, 15, 0.93);
+  border: 1px solid rgba(244, 241, 234, 0.14);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.05);
   border-radius: 2px;
 }
 
 .gf-panel-gold {
-  background-color: rgba(5, 5, 5, 0.95);
-  border: 1px solid rgba(212, 175, 55, 0.42);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.88), inset 0 1px 0 rgba(212, 175, 55, 0.25);
+  background-color: rgba(12, 12, 15, 0.94);
+  border: 1px solid rgba(212, 175, 55, 0.34);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.88), inset 0 1px 0 rgba(212, 175, 55, 0.16);
   border-radius: 2px;
 }
 
-/* Subtle 35mm Silver-Gelatin Film Grain & Optical Projector Vignette */
+.gf-brushed-gold {
+  background: linear-gradient(135deg, #C9A227 0%, #E6C75A 48%, #B8901F 100%);
+  color: #050505;
+}
+
+/* Authentic 24fps 35mm Silver-Halide Film Grain & Vintage Technicolor Dye-Transfer Overlays */
+@keyframes film-grain-jitter {
+  0% { transform: translate3d(0%, 0%, 0); }
+  15% { transform: translate3d(-2.5%, 1.8%, 0); }
+  30% { transform: translate3d(1.8%, -2.2%, 0); }
+  45% { transform: translate3d(-1.8%, -1.5%, 0); }
+  60% { transform: translate3d(2.4%, 2.0%, 0); }
+  75% { transform: translate3d(-2.0%, 2.4%, 0); }
+  90% { transform: translate3d(1.5%, -1.8%, 0); }
+  100% { transform: translate3d(0%, 0%, 0); }
+}
+
+@keyframes technicolor-flicker {
+  0%, 100% { opacity: 1; }
+  48% { opacity: 0.985; }
+  50% { opacity: 0.965; }
+  52% { opacity: 0.99; }
+  88% { opacity: 0.975; }
+}
+
 .gf-film-grain {
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.055'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='1.8 0 0 0 -0.4  1.7 0 0 0 -0.4  1.5 0 0 0 -0.4  0 0 0 0.16 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+  mix-blend-mode: screen;
+}
+
+/* Subtle 35mm Grain & Tint (Mode 1: 'subtle') */
+.gf-film-grain-subtle {
+  position: absolute;
+  inset: -6%;
+  width: 112%;
+  height: 112%;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.92' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.055'/%3E%3C/svg%3E");
   mix-blend-mode: overlay;
+  animation: film-grain-jitter 0.35s steps(2, end) infinite;
+}
+
+.gf-technicolor-tint-subtle {
+  background: radial-gradient(
+    ellipse at 52% 46%,
+    rgba(212, 175, 55, 0.045) 0%,
+    rgba(20, 150, 184, 0.025) 52%,
+    rgba(0, 0, 0, 0.68) 100%
+  );
+}
+
+/* Primary 35mm Shadow & Midtone Silver-Halide Grain (Mode 2: 'technicolor') */
+.gf-film-grain-animated {
+  position: absolute;
+  inset: -8%;
+  width: 116%;
+  height: 116%;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 150 150' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='2.2 0 0 0 -0.65  2.0 0 0 0 -0.65  1.7 0 0 0 -0.65  0 0 0 0.22 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 165px 165px;
+  mix-blend-mode: screen;
+  opacity: 0.72;
+  animation: film-grain-jitter 0.18s steps(3, end) infinite;
+}
+
+/* Secondary 35mm Color-Dye Clump Grain for Midtones & Metallic Highlights */
+.gf-film-grain-dye {
+  position: absolute;
+  inset: -8%;
+  width: 116%;
+  height: 116%;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 220 220' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='d'%3E%3CfeTurbulence type='turbulence' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23d)' opacity='0.14'/%3E%3C/svg%3E");
+  background-size: 220px 220px;
+  mix-blend-mode: overlay;
+  animation: film-grain-jitter 0.24s steps(4, end) infinite reverse;
+}
+
+.gf-technicolor-tint {
+  background:
+    radial-gradient(
+      ellipse at 52% 42%,
+      rgba(230, 184, 45, 0.11) 0%,
+      rgba(20, 150, 184, 0.065) 48%,
+      rgba(196, 43, 43, 0.04) 72%,
+      rgba(0, 0, 0, 0.78) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(212, 175, 55, 0.06) 0%,
+      rgba(0, 0, 0, 0) 30%,
+      rgba(14, 116, 144, 0.05) 100%
+    );
+  animation: technicolor-flicker 2.4s infinite;
+}
+
+/* Gun-Barrel Iris Flash Ring on Mode Switch */
+@keyframes gun-iris-pulse {
+  0% {
+    clip-path: circle(140% at 50% 50%);
+    opacity: 0;
+  }
+  35% {
+    clip-path: circle(18% at 50% 50%);
+    opacity: 0.85;
+  }
+  100% {
+    clip-path: circle(150% at 50% 50%);
+    opacity: 0;
+  }
+}
+
+.gf-iris-flash {
+  animation: gun-iris-pulse 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .gf-projector-vignette {

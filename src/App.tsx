@@ -23,7 +23,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { DB5Part, DB5Viewport } from './components/DB5Viewport';
+import { DB5Part, DB5Viewport, FilmLookMode } from './components/DB5Viewport';
 import {
   CabinSubPart,
   QBranchGadgetKey,
@@ -79,8 +79,11 @@ export function App() {
   const [isolatedPartId, setIsolatedPartId] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [controlsOpen, setControlsOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [controlsOpen, setControlsOpen] = useState(false);
+  const [filmLook, setFilmLook] = useState<FilmLookMode>('subtle');
+  const [irisFlashKey, setIrisFlashKey] = useState(0);
+  const audioCtxRef = useRef<AudioContext | null>(null);
   const [cameraTargetRequest, setCameraTargetRequest] = useState<{
     position: [number, number, number];
     target: [number, number, number];
@@ -99,6 +102,76 @@ export function App() {
     audio.volume = audioVolume;
     audio.muted = isMutedAudio;
   }, [audioVolume, isMutedAudio]);
+
+  // Procedural 1964 Goldfinger Metallic Gold Chime & Brass Stinger (Web Audio API)
+  const playGoldfingerChime = useCallback(
+    (variant: 'gold-chime' | 'brass-stinger' = 'gold-chime') => {
+      if (isMutedAudio || audioVolume === 0) return;
+      try {
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!audioCtxRef.current) {
+          audioCtxRef.current = new AudioCtx();
+        }
+        const ctx = audioCtxRef.current;
+        if (ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
+        const now = ctx.currentTime;
+        const vol = Math.min(0.18, audioVolume * 0.25);
+
+        if (variant === 'gold-chime') {
+          // Metallic 24k Goldfinger harmonic bell chime (E6 + B6 + G#6)
+          [1318.5, 1975.5, 1661.2].forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + idx * 0.045);
+            gain.gain.setValueAtTime(0.0001, now + idx * 0.045);
+            gain.gain.exponentialRampToValueAtTime(vol / (idx + 1), now + idx * 0.045 + 0.015);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.045 + 0.55);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now + idx * 0.045);
+            osc.stop(now + idx * 0.045 + 0.58);
+          });
+        } else {
+          // John Barry low brass minor-ninth stinger
+          [164.81, 196.0, 246.94, 349.23].forEach((freq, idx) => {
+            const osc = ctx.createOscillator();
+            const filter = ctx.createBiquadFilter();
+            const gain = ctx.createGain();
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(freq, now);
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(1400, now);
+            filter.frequency.exponentialRampToValueAtTime(420, now + 0.42);
+            gain.gain.setValueAtTime(0.0001, now);
+            gain.gain.exponentialRampToValueAtTime(vol * (0.55 - idx * 0.08), now + 0.03);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+            osc.connect(filter);
+            filter.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.48);
+          });
+        }
+      } catch {
+        // Ignore audio context restriction errors
+      }
+    },
+    [isMutedAudio, audioVolume]
+  );
+
+  const handleCycleFilmLook = useCallback(() => {
+    setFilmLook((prev) => {
+      const next: FilmLookMode =
+        prev === 'original' ? 'subtle' : prev === 'subtle' ? 'technicolor' : 'original';
+      playGoldfingerChime(next === 'original' ? 'gold-chime' : 'brass-stinger');
+      return next;
+    });
+    setIrisFlashKey((k) => k + 1);
+  }, [playGoldfingerChime]);
 
   const togglePlayAudio = () => {
     const audio = audioRef.current;
@@ -396,8 +469,14 @@ export function App() {
     [parts]
   );
 
+  const isVintageActive = filmLook !== 'original';
+
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#050505] text-[#F4F1EA]">
+    <div
+      className={`relative w-screen h-screen overflow-hidden bg-[#050505] text-[#F4F1EA] ${
+        isVintageActive ? 'gf-vintage-active' : ''
+      }`}
+    >
       <audio
         ref={audioRef}
         src="/audio/soundtrack.mp3"
@@ -407,20 +486,53 @@ export function App() {
         onPause={() => setIsPlayingAudio(false)}
       />
 
-      {/* 35mm Film-Gate, Silver-Gelatin Grain & Optical Projector Vignette (Never obscures 3D car) */}
-      <div className="pointer-events-none fixed inset-0 z-10">
-        <div className="absolute inset-0 gf-projector-vignette" />
-        <div className="absolute inset-0 gf-film-grain opacity-75" />
-        {/* 4 Optical Gate Corner Registration Marks */}
-        <div className="absolute top-3 left-3 w-4 h-4 border-t border-l border-[#D4AF37]/45" />
-        <div className="absolute top-3 right-3 w-4 h-4 border-t border-r border-[#D4AF37]/45" />
-        <div className="absolute bottom-3 left-3 w-4 h-4 border-b border-l border-[#D4AF37]/45" />
-        <div className="absolute bottom-3 right-3 w-4 h-4 border-b border-r border-[#D4AF37]/45" />
+      {/* Persistent 4 Gold Optical Gate Corner Registration Marks (kept across all modes) */}
+      <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
+        <div className="absolute top-2.5 left-2.5 w-5 h-5 border-t-2 border-l-2 border-[#D4AF37]/65" />
+        <div className="absolute top-2.5 right-2.5 w-5 h-5 border-t-2 border-r-2 border-[#D4AF37]/65" />
+        <div className="absolute bottom-2.5 left-2.5 w-5 h-5 border-b-2 border-l-2 border-[#D4AF37]/65" />
+        <div className="absolute bottom-2.5 right-2.5 w-5 h-5 border-b-2 border-r-2 border-[#D4AF37]/65" />
+
+        {/* 1964 35mm Technicolor Film-Gate, Grain & 1.66:1 Aspect Framing ('subtle' | 'technicolor') */}
+        {isVintageActive && (
+          <>
+            {filmLook === 'subtle' ? (
+              <>
+                <div className="absolute inset-0 gf-technicolor-tint-subtle" />
+                <div className="gf-film-grain-subtle" />
+              </>
+            ) : (
+              <>
+                <div className="absolute inset-0 gf-technicolor-tint" />
+                <div className="gf-film-grain-animated" />
+                <div className="gf-film-grain-dye" />
+              </>
+            )}
+            {/* 1.66:1 European Theatrical Flat Aspect Frame Calibration Ticks */}
+            <div className="hidden xl:flex absolute top-6 left-1/2 -translate-x-1/2 items-center gap-3 px-2.5 py-0.5 bg-[#0c0c0f]/85 border border-[#D4AF37]/35 font-mono-bj text-[9px] tracking-[0.26em] text-[#D4AF37]/85">
+              <span>35MM EASTMAN</span>
+              <span className="text-[#F4F1EA]/30">·</span>
+              <span>1.66:1 FLAT</span>
+              <span className="text-[#F4F1EA]/30">·</span>
+              <span>{filmLook === 'technicolor' ? 'TECHNICOLOR 3-STRIP' : '1964 FINE GRAIN'}</span>
+              <span className="text-[#F4F1EA]/30">·</span>
+              <span className="text-[#E6C75A] font-bold">AU1</span>
+            </div>
+          </>
+        )}
       </div>
+
+      {/* Gun-Barrel Iris Transition Flash when switching Vintage 1964 Mode */}
+      {irisFlashKey > 0 && (
+        <div
+          key={irisFlashKey}
+          className="pointer-events-none fixed inset-0 z-40 border-[24px] border-[#D4AF37]/35 bg-[#D4AF37]/10 gf-iris-flash"
+        />
+      )}
 
       {/* Top-Right Soundtrack & Replay Titles Pill */}
       <div
-        className="absolute top-4 right-4 z-30 flex items-center gap-2.5 px-3 py-1.5 gf-panel"
+        className="absolute top-6 right-6 z-30 flex items-center gap-2.5 px-3 py-1.5 gf-panel"
         title="Background Soundtrack (Pixabay Free License · Auto-Loop)"
       >
         <div className="hidden md:flex items-center gap-1 pr-1 border-r border-[#F4F1EA]/15" aria-hidden="true">
@@ -475,7 +587,31 @@ export function App() {
         <div className="w-px h-4 bg-[#F4F1EA]/15" />
 
         <button
-          onClick={() => setShowTitles(true)}
+          onClick={handleCycleFilmLook}
+          className={`flex items-center gap-1.5 px-2 py-0.5 rounded-[1px] font-mono-bj text-[10px] font-bold uppercase tracking-wider border transition cursor-pointer ${
+            filmLook === 'technicolor'
+              ? 'gf-brushed-gold border-[#E6C75A] shadow-[0_0_12px_rgba(212,175,55,0.4)]'
+              : filmLook === 'subtle'
+                ? 'bg-[#D4AF37]/20 text-[#E6C75A] border-[#D4AF37]'
+                : 'bg-[#0e0e10] text-[#F4F1EA]/65 border-[#F4F1EA]/20 hover:border-[#D4AF37] hover:text-[#D4AF37]'
+          }`}
+          title="Cycle Film Look: 1. Original Studio · 2. 1964 Subtle 35mm · 3. 1964 Vivid Technicolor"
+        >
+          <Sparkles className="w-3 h-3" />
+          <span>
+            {filmLook === 'technicolor'
+              ? '1964 TECHNICOLOR'
+              : filmLook === 'subtle'
+                ? '1964 SUBTLE'
+                : 'STUDIO ORIGINAL'}
+          </span>
+        </button>
+
+        <button
+          onClick={() => {
+            playGoldfingerChime('gold-chime');
+            setShowTitles(true);
+          }}
           className="flex items-center gap-1 px-1.5 py-0.5 rounded-[1px] font-mono-bj text-[10px] font-bold uppercase tracking-wider text-[#D4AF37] border border-[#D4AF37]/40 hover:bg-[#D4AF37] hover:text-[#050505] transition cursor-pointer"
           title="Replay 007 Opening Title Sequence"
         >
@@ -495,6 +631,7 @@ export function App() {
         hoveredPartId={hoveredPartId}
         isolatedPartId={isolatedPartId}
         qBranchHighlight={qBranchHighlight}
+        filmLook={filmLook}
         cameraTargetRequest={cameraTargetRequest}
         onPartsLoaded={handlePartsLoaded}
         onLoadProgress={handleLoadProgress}
@@ -557,7 +694,7 @@ export function App() {
       {!sidebarOpen && (
         <button
           onClick={() => setSidebarOpen(true)}
-          className="absolute top-4 left-4 z-20 flex items-center gap-2 px-3 py-2 gf-panel-gold hover:bg-[#121214] text-xs font-display-bj tracking-[0.16em] text-[#F4F1EA] transition cursor-pointer"
+          className="absolute top-6 left-6 z-20 flex items-center gap-2 px-3 py-2 gf-panel-gold hover:bg-[#121214] text-xs font-display-bj tracking-[0.16em] text-[#F4F1EA] transition cursor-pointer"
         >
           <Layers className="w-4 h-4 text-[#D4AF37]" />
           <span>DB5 ATLAS</span>
@@ -567,7 +704,7 @@ export function App() {
 
       {/* Left Sidebar */}
       <aside
-        className={`absolute top-4 left-4 bottom-4 z-20 w-80 flex flex-col gf-panel transition-transform duration-300 ${sidebarOpen ? 'translate-x-0' : '-translate-x-[120%]'
+        className={`absolute top-6 left-6 bottom-6 z-20 w-80 flex flex-col gf-panel transition-transform duration-300 ${sidebarOpen ? 'translate-x-0' : '-translate-x-[120%]'
           }`}
       >
         {/* Header */}
@@ -790,7 +927,11 @@ export function App() {
                 <ShieldAlert className="w-3.5 h-3.5" />
                 Q-Branch Specification
               </div>
-              <p className="text-xs text-[#F4F1EA]/85 leading-relaxed">
+              <p
+                className={`${
+                  isVintageActive ? 'font-serif-bj text-[15px] text-[#F6EFE0]' : 'text-xs text-[#F4F1EA]/85'
+                } leading-relaxed`}
+              >
                 {selectedPart.qBranchNote}
               </p>
             </div>
@@ -825,7 +966,7 @@ export function App() {
 
       {/* Bottom Floating Control Dock (Collapsible Views & Controls) */}
       <div
-        className={`absolute bottom-4 z-20 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 w-max max-w-[calc(100vw-2rem)] ${sidebarOpen ? 'lg:left-[calc(50%+3.5rem)] lg:max-w-[calc(100vw-37rem)]' : 'lg:max-w-[calc(100vw-18rem)]'
+        className={`absolute bottom-6 z-20 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 w-max max-w-[calc(100vw-3rem)] ${sidebarOpen ? 'lg:left-[calc(50%+3.5rem)] lg:max-w-[calc(100vw-38rem)]' : 'lg:max-w-[calc(100vw-19rem)]'
           }`}
       >
         {!controlsOpen ? (
