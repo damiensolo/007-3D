@@ -62,6 +62,13 @@ export interface RearWheelSpinnerExtractData {
   rightSpinnerPivotPos: THREE.Vector3;
 }
 
+export interface ExhaustSmokeAnchor {
+  innerPipeX: number;
+  outerPipeX: number;
+  pipeY: number;
+  pipeTipZ: number;
+}
+
 interface CaltropItem {
   active: boolean;
   settled: boolean;
@@ -144,6 +151,10 @@ export interface QBranchGadgetsRig {
   caltropLidOpen: number;
   smokePoints: THREE.Points;
   smokeParticles: SmokeParticle[];
+  smokeTipInnerX: number;
+  smokeTipOuterX: number;
+  smokeTipY: number;
+  smokeTipZ: number;
   oilBlobInstanced: THREE.InstancedMesh;
   oilBlobMat: THREE.ShaderMaterial;
   oilFilamentMesh: THREE.Mesh;
@@ -293,7 +304,8 @@ export function createQBranchGadgetsRig(
   trunkShieldProfile?: Array<{ x: number; y: number }>,
   tailLightSplits?: TailLightSplitData,
   ejectorExtract?: EjectorExtractData,
-  rearSpinnerExtract?: RearWheelSpinnerExtractData
+  rearSpinnerExtract?: RearWheelSpinnerExtractData,
+  exhaustAnchor?: ExhaustSmokeAnchor
 ): QBranchGadgetsRig {
   const root = new THREE.Group();
   root.name = 'QBranch_ExteriorGadgets';
@@ -1014,374 +1026,500 @@ export function createQBranchGadgetsRig(
   root.add(ejectAirPoints);
 
   // =========================================================================
-  // 5. REAR SMOKE, LEFT-TAILLIGHT OIL PUMP, & RIGHT-TAILLIGHT CALTROP DISPENSER
+  // 5. REAR SMOKE (BROCKS B4 CANISTERS + EXHAUST Y-INJECTOR), OIL PUMP, & CALTROPS
   // =========================================================================
-  for (const sideX of [-0.43, 0.43]) {
-    const smokeNozzle = register(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.018, 0.09, 16), gunmetalMat),
-      'Rear Smoke Screen Nozzle',
-      'Heat-Treated Exhaust Shroud',
-      'High-output smoke oil injector mounted beside the twin exhaust pipes.',
-      [sideX * 0.6, -0.1, -1.25]
-    );
-    smokeNozzle.rotation.x = Math.PI / 2;
-    smokeNozzle.position.set(sideX, 0.295, -2.265);
-    root.add(smokeNozzle);
-  }
+  // Authentic 1964 Goldfinger Brocks B4 Smokescreen System (Reference #14):
+  // Twin red pyrotechnic/smoke canisters mounted in a boot cradle feed into a cylindrical collector drum,
+  // routed via a contoured steel pipe down through the boot floor into a Y-manifold & twin injector collars
+  // clamped directly around the real left-side twin exhaust tailpipes (SK_Exhaust_101).
+  const exInnerX = exhaustAnchor?.innerPipeX ?? 0.388;
+    const exOuterX = exhaustAnchor?.outerPipeX ?? 0.488;
+    const exCenterX = 0.5 * (exInnerX + exOuterX);
+    const exPipeY = exhaustAnchor?.pipeY ?? 0.296;
+    const exTipZ = exhaustAnchor?.pipeTipZ ?? -2.289;
+    const smokeSemanticDir: [number, number, number] = [0.55, -0.06, -1.32];
 
-  // --- 5A. LEFT TAILLIGHT (+X): Hinged Amber Lamp + Internal Oil Pump & Nozzle ---
-  const leftOilLampPivot = new THREE.Group();
-  leftOilLampPivot.position.copy(
-    tailLightSplits?.leftTopPivotPos ?? new THREE.Vector3(0.6325, 0.812, -2.172)
-  );
-  root.add(leftOilLampPivot);
+    const canisterRedMat = new THREE.MeshStandardMaterial({
+      color: 0xb91c1c,
+      metalness: 0.28,
+      roughness: 0.34,
+    });
 
-  if (tailLightSplits) {
-    for (const m of tailLightSplits.leftTopMeshes) {
-      register(
-        m,
-        'Left Amber Indicator (Oil Nozzle Cover)',
-        'Hinged Lucas Amber Lamp',
-        'Top-hinged left rear amber indicator lifting 75° to expose the pressurized oil slick nozzle.',
-        [0.88, 0.25, -1.15]
-      );
-      leftOilLampPivot.add(m);
+    // 5.1 Boot-Mounted Twin Red Brocks B4 Smoke Canisters & Retaining Cradle (inside rear left boot bay)
+    const canisterCradle = new THREE.Mesh(new THREE.BoxGeometry(0.185, 0.016, 0.21), gunmetalMat);
+    canisterCradle.position.set(exCenterX, 0.508, -1.78);
+    root.add(canisterCradle);
+
+    const canisterCompanions: THREE.Mesh[] = [canisterCradle];
+    for (const offsetX of [-0.044, 0.044]) {
+      const can = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.22, 24), canisterRedMat);
+      can.rotation.x = Math.PI / 2;
+      can.position.set(exCenterX + offsetX, 0.548, -1.78);
+      root.add(can);
+      canisterCompanions.push(can);
+
+      // Hemispherical front/rear canister domes & brass valve caps
+      const rearCap = new THREE.Mesh(new THREE.SphereGeometry(0.036, 18, 12), canisterRedMat);
+      rearCap.scale.set(1, 1, 0.55);
+      rearCap.position.set(exCenterX + offsetX, 0.548, -1.89);
+      root.add(rearCap);
+      canisterCompanions.push(rearCap);
+
+      const brassNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.024, 14), brassMat);
+      brassNeck.rotation.x = Math.PI / 2;
+      brassNeck.position.set(exCenterX + offsetX, 0.548, -1.915);
+      root.add(brassNeck);
+      canisterCompanions.push(brassNeck);
+
+      // Steel retaining straps clamping the red canisters to the boot cradle
+      for (const strapZ of [-1.72, -1.84]) {
+        const strap = new THREE.Mesh(new THREE.TorusGeometry(0.0375, 0.0028, 8, 24), chromeMat);
+        strap.position.set(exCenterX + offsetX, 0.548, strapZ);
+        root.add(strap);
+        canisterCompanions.push(strap);
+      }
     }
-  }
 
-  // Sealed cylindrical dark-anodized backing cup mounted flush behind the amber indicator chrome bezel
-  const lampBackCup = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.041, 0.039, 0.012, 32),
-    gunmetalMat
-  );
-  lampBackCup.rotation.x = Math.PI / 2;
-  lampBackCup.position.set(0, -0.042, 0.002);
-  leftOilLampPivot.add(lampBackCup);
-
-  const cavityMat = new THREE.MeshStandardMaterial({
-    color: 0x090b0f,
-    roughness: 0.85,
-    metalness: 0.2,
-  });
-
-  // Recessed Cylindrical Nozzle Well Housing (replaces raw black BoxGeometry, seamlessly joins the rear bulkhead manifold)
-  const aluFrameMat = new THREE.MeshStandardMaterial({
-    color: 0xcbd5e1,
-    metalness: 0.86,
-    roughness: 0.26,
-  });
-
-  const leftWellGroup = new THREE.Group();
-  leftWellGroup.position.set(0.6325, 0.770, -2.155);
-  const wellOuterShell = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.040, 0.040, 0.044, 32),
-    gunmetalMat
-  );
-  wellOuterShell.rotation.x = Math.PI / 2;
-  leftWellGroup.add(wellOuterShell);
-
-  const wellChromeRim = new THREE.Mesh(
-    new THREE.TorusGeometry(0.039, 0.0025, 12, 32),
-    chromeMat
-  );
-  wellChromeRim.position.set(0, 0, -0.021);
-  leftWellGroup.add(wellChromeRim);
-
-  const wellInnerRecess = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.035, 0.035, 0.042, 28),
-    cavityMat
-  );
-  wellInnerRecess.rotation.x = Math.PI / 2;
-  wellInnerRecess.position.set(0, 0, -0.002);
-  leftWellGroup.add(wellInnerRecess);
-  root.add(leftWellGroup);
-
-  const leftOilArms: THREE.Mesh[] = [];
-  for (const sx of [0.614, 0.651]) {
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.005, 0.028), chromeMat);
-    arm.position.set(sx - 0.6325, -0.008, 0.004);
-    arm.visible = false;
-    leftOilLampPivot.add(arm);
-    leftOilArms.push(arm);
-  }
-
-  // Hollow machined dispensing pipe (LatheGeometry with real inner bore facing -Z, centered on the top amber lamp axis y = 0.770)
-  const nozzlePipeGeo = new THREE.LatheGeometry(
-    [
-      new THREE.Vector2(0.0135, -0.042),
-      new THREE.Vector2(0.0135, 0.018),
-      new THREE.Vector2(0.0112, 0.023),
-      new THREE.Vector2(0.0112, 0.0365),
-      new THREE.Vector2(0.0094, 0.0375),
-      new THREE.Vector2(0.0056, 0.0375),
-      new THREE.Vector2(0.0052, -0.015),
-      new THREE.Vector2(0.0, -0.015),
-    ],
-    28
-  );
-  const leftOilNozzle = register(
-    new THREE.Mesh(nozzlePipeGeo, chromeMat),
-    'Left Taillight Oil Slick Nozzle',
-    'Machined Hollow Aluminum Pipe',
-    'Retractable hollow high-pressure oil dispensing pipe concealed inside the cylindrical left amber lamp recess.',
-    [0.88, 0.25, -1.15],
-    [lampBackCup, wellOuterShell, wellChromeRim, wellInnerRecess, ...leftOilArms]
-  );
-  leftOilNozzle.rotation.x = -Math.PI / 2; // +Y hollow tip points toward -Z (rear)
-  leftOilNozzle.position.set(0.6325, 0.770, -2.165);
-  root.add(leftOilNozzle);
-
-  // Cohesive Machined Q-Branch Oil Pump & Manifold Assembly (tucked cleanly inside the rear left fender cavity at x <= 0.56)
-  // Uses a shared semanticDir so the entire pump, rack, and braided hose explode together as one connected mechanical unit!
-  const oilUnitSemanticDir: [number, number, number] = [0.88, 0.25, -1.15];
-
-  const rackGeo = new THREE.BoxGeometry(0.048, 0.195, 0.058);
-  // Add upper manifold neck and lower pump cradle bosses directly into the rack mesh
-  const oilRackFrame = register(
-    new THREE.Mesh(rackGeo, aluFrameMat),
-    'Q-Branch Oil Pump Mounting Frame',
-    'CNC-Machined Billet Aluminum Bulkhead',
-    'Internal left-wing structural bulkhead supporting the pressurized oil pump, hex fittings, and upper nozzle well.',
-    oilUnitSemanticDir
-  );
-  oilRackFrame.position.set(0.578, 0.695, -2.112);
-
-  // Upper horizontal manifold block connecting the bulkhead column cleanly to the rear of the cylindrical nozzle well
-  const upperManifold = new THREE.Mesh(
-    new THREE.BoxGeometry(0.088, 0.046, 0.048),
-    aluFrameMat
-  );
-  upperManifold.position.set(0.026, 0.075, -0.020);
-  oilRackFrame.add(upperManifold);
-
-  // Brass AN-8 hex bulkhead inlet fitting on the upper manifold where the braided hose terminates
-  const upperHexFitting = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.012, 0.012, 0.024, 6),
-    brassMat
-  );
-  upperHexFitting.rotation.x = Math.PI / 2;
-  upperHexFitting.position.set(-0.014, 0.075, 0.018);
-  oilRackFrame.add(upperHexFitting);
-
-  // Twin machined mounting clamps holding the pressurized cylinder to the vertical bulkhead
-  for (const cz of [0.025, 0.085]) {
-    const clampCollar = new THREE.Mesh(
-      new THREE.BoxGeometry(0.044, 0.022, 0.018),
-      gunmetalMat
+    const brocksDrum = register(
+      new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.135, 24), gunmetalMat),
+      'Brocks B4 Boot Smoke Canister Housing',
+      'Anodized Steel Drum & Twin Pyrotechnic Cylinders',
+      'Boot-mounted Brocks B4 smoke canister housing and twin propellant cylinders feeding smoke directly into the exhaust system (Goldfinger, 1964).',
+      smokeSemanticDir,
+      canisterCompanions
     );
-    clampCollar.position.set(-0.008, -0.058, cz);
-    oilRackFrame.add(clampCollar);
-  }
-  root.add(oilRackFrame);
+    brocksDrum.rotation.z = Math.PI / 2;
+    brocksDrum.position.set(exCenterX, 0.546, -1.955);
+    root.add(brocksDrum);
 
-  const oilPumpCylinder = register(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.145, 24), aluFrameMat),
-    'Pressurized Oil Slick Pump Cylinder',
-    'Turned Aluminum & Brass Manifold',
-    'High-pressure hydraulic accumulator and pump driving slick oil through the braided line to the taillight nozzle.',
-    oilUnitSemanticDir
-  );
-  oilPumpCylinder.rotation.x = Math.PI / 2;
-  oilPumpCylinder.position.set(0.564, 0.635, -2.035);
+    // 5.2 Contoured Steel Smoke Feed Line (Boot Collector -> Boot Floor Grommet -> Exhaust Y-Manifold)
+    const smokeFeedCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(exCenterX, 0.530, -1.975),
+      new THREE.Vector3(exCenterX, 0.485, -2.045),
+      new THREE.Vector3(exCenterX, 0.395, -2.100),
+      new THREE.Vector3(exCenterX, exPipeY + 0.022, -2.138),
+    ]);
+    const smokeFeedPipe = register(
+      new THREE.Mesh(new THREE.TubeGeometry(smokeFeedCurve, 24, 0.012, 12, false), chromeMat),
+      'Smokescreen Exhaust Feed Conduit',
+      'Heat-Shielded Stainless Steel Tubing',
+      'High-temperature steel conduit routing dense white smoke from the boot-mounted Brocks B4 housing down into the exhaust Y-manifold.',
+      smokeSemanticDir
+    );
+    root.add(smokeFeedPipe);
 
-  // Front & rear turned gunmetal end-caps + top brass AN-8 outlet fitting on the pump cylinder (local +Y is world +Z)
-  const frontEndCap = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0255, 0.0255, 0.014, 24),
-    gunmetalMat
-  );
-  frontEndCap.position.set(0, 0.068, 0);
-  oilPumpCylinder.add(frontEndCap);
+    // Boot-floor bulkhead grommet & brass union collar
+    const bootGrommet = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.020, 0.022, 18), brassMat);
+    bootGrommet.rotation.x = 0.52;
+    bootGrommet.position.set(exCenterX, 0.425, -2.082);
+    root.add(bootGrommet);
 
-  const rearEndCap = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0255, 0.0255, 0.014, 24),
-    gunmetalMat
-  );
-  rearEndCap.position.set(0, -0.068, 0);
-  oilPumpCylinder.add(rearEndCap);
+    // 5.3 Exhaust Y-Manifold Collector & Twin Injector Collars Clamped onto SK_Exhaust_101
+    const yCollector = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.032, 0.042), gunmetalMat);
+    yCollector.position.set(exCenterX, exPipeY + 0.014, -2.145);
+    root.add(yCollector);
 
-  const lowerHexFitting = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.012, 0.012, 0.022, 6),
-    brassMat
-  );
-  lowerHexFitting.rotation.x = -Math.PI / 2; // points upward in world Y (local -Z)
-  lowerHexFitting.position.set(0, 0.052, -0.026);
-  oilPumpCylinder.add(lowerHexFitting);
-  root.add(oilPumpCylinder);
+    const manifoldCompanions: THREE.Mesh[] = [bootGrommet, yCollector];
+    for (const pipeX of [exInnerX, exOuterX]) {
+      // Angled branch pipe from Y-collector into each exhaust tailpipe collar
+      const branchCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(exCenterX + (pipeX > exCenterX ? 0.022 : -0.022), exPipeY + 0.014, -2.150),
+        new THREE.Vector3(pipeX, exPipeY + 0.018, -2.178),
+        new THREE.Vector3(pipeX, exPipeY, -2.205),
+      ]);
+      const branchPipe = new THREE.Mesh(new THREE.TubeGeometry(branchCurve, 14, 0.0085, 10, false), chromeMat);
+      root.add(branchPipe);
+      manifoldCompanions.push(branchPipe);
 
-  // Closed-cap braided hydraulic hose routing smoothly from the pump's brass outlet fitting to the upper manifold's brass inlet fitting
-  const hoseCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.564, 0.655, -1.983),
-    new THREE.Vector3(0.564, 0.725, -1.972),
-    new THREE.Vector3(0.564, 0.768, -2.018),
-    new THREE.Vector3(0.564, 0.770, -2.088),
-  ]);
-  const oilHose = register(
-    new THREE.Mesh(new THREE.TubeGeometry(hoseCurve, 28, 0.0082, 14, false), rubberPadMat),
-    'High-Pressure Oil Feed Hose',
-    'Reinforced Braided Hydraulic Line',
-    'Pressurized hydraulic feed line with swaged brass ferrules connecting the pump cylinder to the upper nozzle manifold.',
-    oilUnitSemanticDir
-  );
-  // Swaged chrome hose ferrules sealing both ends of the tube so there is zero open geometry
-  const ferruleLower = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0102, 0.0102, 0.016, 14),
-    chromeMat
-  );
-  ferruleLower.position.set(0.564, 0.662, -1.983);
-  oilHose.add(ferruleLower);
-
-  const ferruleUpper = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0102, 0.0102, 0.016, 14),
-    chromeMat
-  );
-  ferruleUpper.rotation.x = Math.PI / 2;
-  ferruleUpper.position.set(0.564, 0.770, -2.085);
-  oilHose.add(ferruleUpper);
-  root.add(oilHose);
-
-  // --- 5B. RIGHT TAILLIGHT (-X): Bottom-Hinged Cluster + Caltrop / Nail Dispenser ---
-  const caltropUnitSemanticDir: [number, number, number] = [-0.88, 0.25, -1.15];
-  const rightCaltropPivot = new THREE.Group();
-  rightCaltropPivot.position.copy(
-    tailLightSplits?.rightClusterPivotPos ?? new THREE.Vector3(-0.6325, 0.556, -2.172)
-  );
-  root.add(rightCaltropPivot);
-
-  if (tailLightSplits) {
-    for (const m of tailLightSplits.rightClusterMeshes) {
-      register(
-        m,
-        'Right Taillight Cluster (Caltrop Hatch)',
-        'Bottom-Hinged Lucas Cluster',
-        'Entire 3-lens right taillight assembly hinged at the bottom to drop open and release road caltrops.',
-        caltropUnitSemanticDir
+      // Machined injector sleeve & clamp ring wrapping flush around the real SK_Exhaust_101 pipe
+      const injectorSleeve = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.0305, 0.0305, 0.056, 24, 1, true),
+        gunmetalMat
       );
-      rightCaltropPivot.add(m);
+      smokeNozzle.rotation.x = Math.PI / 2;
+      smokeNozzle.position.set(sideX, 0.295, -2.265);
+      root.add(smokeNozzle);
+      injectorSleeve.rotation.x = Math.PI / 2;
+      injectorSleeve.position.set(pipeX, exPipeY, exTipZ + 0.068);
+      root.add(injectorSleeve);
+      manifoldCompanions.push(injectorSleeve);
+
+      const clampRing = new THREE.Mesh(new THREE.TorusGeometry(0.0315, 0.0032, 10, 24), brassMat);
+      clampRing.position.set(pipeX, exPipeY, exTipZ + 0.046);
+      root.add(clampRing);
+      manifoldCompanions.push(clampRing);
+
+      // Top brass check-valve boss where branch line injects smoke into the exhaust stream
+      const checkValve = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.010, 0.022, 12), brassMat);
+      checkValve.position.set(pipeX, exPipeY + 0.028, exTipZ + 0.072);
+      root.add(checkValve);
+      manifoldCompanions.push(checkValve);
     }
-  }
 
-  // Contoured stadium-profile backing plate behind the 3-lens right taillight cluster
-  const rightCaltropCompanions: THREE.Mesh[] = [];
-  for (const ly of [0.042, 0.128, 0.214]) {
-    const clusterBackCup = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.041, 0.039, 0.012, 28),
+    const smokeYManifold = register(
+      new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.036, 18), brassMat),
+      'Exhaust Smoke Injector Y-Manifold',
+      'Machined Brass & Gunmetal Exhaust Clamps',
+      'Dual-branch smoke injector manifold clamped directly around the twin rear exhaust pipes to atomize smoke oil into the hot exhaust stream.',
+      smokeSemanticDir,
+      manifoldCompanions
+    );
+    smokeYManifold.position.set(exCenterX, exPipeY + 0.030, -2.142);
+    root.add(smokeYManifold);
+
+    // --- 5A. LEFT TAILLIGHT (+X): Hinged Amber Lamp + Internal Oil Pump & Nozzle ---
+    const leftOilLampPivot = new THREE.Group();
+    leftOilLampPivot.position.copy(
+      tailLightSplits?.leftTopPivotPos ?? new THREE.Vector3(0.6325, 0.812, -2.172)
+    );
+    root.add(leftOilLampPivot);
+
+    if (tailLightSplits) {
+      for (const m of tailLightSplits.leftTopMeshes) {
+        register(
+          m,
+          'Left Amber Indicator (Oil Nozzle Cover)',
+          'Hinged Lucas Amber Lamp',
+          'Top-hinged left rear amber indicator lifting 75° to expose the pressurized oil slick nozzle.',
+          [0.88, 0.25, -1.15]
+        );
+        leftOilLampPivot.add(m);
+      }
+    }
+
+    // Sealed cylindrical dark-anodized backing cup mounted flush behind the amber indicator chrome bezel
+    const lampBackCup = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.041, 0.039, 0.012, 32),
       gunmetalMat
     );
-    clusterBackCup.rotation.x = Math.PI / 2;
-    clusterBackCup.position.set(0, ly, 0.002);
-    rightCaltropPivot.add(clusterBackCup);
-    rightCaltropCompanions.push(clusterBackCup);
-  }
+    lampBackCup.rotation.x = Math.PI / 2;
+    lampBackCup.position.set(0, -0.042, 0.002);
+    leftOilLampPivot.add(lampBackCup);
 
-  // Contoured recessed caltrop housing behind the right taillight cluster
-  const rightHousingGroup = new THREE.Group();
-  rightHousingGroup.position.set(-0.6325, 0.684, -2.155);
-  for (const wy of [-0.086, 0.0, 0.086]) {
-    const wellShell = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.040, 0.040, 0.044, 28),
+    const cavityMat = new THREE.MeshStandardMaterial({
+      color: 0x090b0f,
+      roughness: 0.85,
+      metalness: 0.2,
+    });
+
+    // Recessed Cylindrical Nozzle Well Housing (replaces raw black BoxGeometry, seamlessly joins the rear bulkhead manifold)
+    const aluFrameMat = new THREE.MeshStandardMaterial({
+      color: 0xcbd5e1,
+      metalness: 0.86,
+      roughness: 0.26,
+    });
+
+    const leftWellGroup = new THREE.Group();
+    leftWellGroup.position.set(0.6325, 0.770, -2.155);
+    const wellOuterShell = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.040, 0.040, 0.044, 32),
       gunmetalMat
     );
-    wellShell.rotation.x = Math.PI / 2;
-    wellShell.position.set(0, wy, 0);
-    rightHousingGroup.add(wellShell);
+    wellOuterShell.rotation.x = Math.PI / 2;
+    leftWellGroup.add(wellOuterShell);
 
-    const wellInner = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.035, 0.035, 0.042, 24),
+    const wellChromeRim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.039, 0.0025, 12, 32),
+      chromeMat
+    );
+    wellChromeRim.position.set(0, 0, -0.021);
+    leftWellGroup.add(wellChromeRim);
+
+    const wellInnerRecess = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.035, 0.035, 0.042, 28),
       cavityMat
     );
-    wellInner.rotation.x = Math.PI / 2;
-    wellInner.position.set(0, wy, -0.002);
-    rightHousingGroup.add(wellInner);
-    rightCaltropCompanions.push(wellShell, wellInner);
-  }
-  root.add(rightHousingGroup);
+    wellInnerRecess.rotation.x = Math.PI / 2;
+    wellInnerRecess.position.set(0, 0, -0.002);
+    leftWellGroup.add(wellInnerRecess);
+    root.add(leftWellGroup);
 
-  const rightHinge = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.056, 12), chromeMat);
-  rightHinge.rotation.z = Math.PI / 2;
-  rightCaltropPivot.add(rightHinge);
-  rightCaltropCompanions.push(rightHinge);
+    const leftOilArms: THREE.Mesh[] = [];
+    for (const sx of [0.614, 0.651]) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.005, 0.028), chromeMat);
+      arm.position.set(sx - 0.6325, -0.008, 0.004);
+      arm.visible = false;
+      leftOilLampPivot.add(arm);
+      leftOilArms.push(arm);
+    }
 
-  const caltropHopper = register(
-    new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.195, 0.072), aluFrameMat),
-    'Caltrop Magazine & Ejector Rack',
-    'Machined Aluminum Hopper',
-    'Internal right-wing vertical magazine feeding 4-sided steel tire-shredding caltrops into the twin launch chutes.',
-    caltropUnitSemanticDir,
-    rightCaltropCompanions
-  );
-  caltropHopper.position.set(-0.585, 0.684, -2.095);
-  const hopperNeck = new THREE.Mesh(
-    new THREE.BoxGeometry(0.075, 0.16, 0.045),
-    gunmetalMat
-  );
-  hopperNeck.position.set(-0.028, 0, -0.038);
-  caltropHopper.add(hopperNeck);
-  root.add(caltropHopper);
-
-  // Hollow machined caltrop launch chutes (LatheGeometry with dark recessed inner bore)
-  const chuteGeo = new THREE.LatheGeometry(
-    [
-      new THREE.Vector2(0.0135, -0.045),
-      new THREE.Vector2(0.0135, 0.045),
-      new THREE.Vector2(0.0115, 0.046),
-      new THREE.Vector2(0.0095, 0.046),
-      new THREE.Vector2(0.0090, -0.035),
-      new THREE.Vector2(0.0, -0.035),
-    ],
-    20
-  );
-  for (const cx of [-0.646, -0.619]) {
-    const chute = register(
-      new THREE.Mesh(chuteGeo, gunmetalMat),
-      'Caltrop Ejector Chute',
-      'Hardened Steel Launch Tube',
-      'Spring-loaded dual hollow launch chute expelling four-sided caltrops onto the road behind.',
-      caltropUnitSemanticDir
+    // Hollow machined dispensing pipe (LatheGeometry with real inner bore facing -Z, centered on the top amber lamp axis y = 0.770)
+    const nozzlePipeGeo = new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.0135, -0.042),
+        new THREE.Vector2(0.0135, 0.018),
+        new THREE.Vector2(0.0112, 0.023),
+        new THREE.Vector2(0.0112, 0.0365),
+        new THREE.Vector2(0.0094, 0.0375),
+        new THREE.Vector2(0.0056, 0.0375),
+        new THREE.Vector2(0.0052, -0.015),
+        new THREE.Vector2(0.0, -0.015),
+      ],
+      28
     );
-    chute.rotation.x = -Math.PI / 2 + 0.12;
-    chute.position.set(cx, 0.675, -2.138);
-    root.add(chute);
-  }
+    const leftOilNozzle = register(
+      new THREE.Mesh(nozzlePipeGeo, chromeMat),
+      'Left Taillight Oil Slick Nozzle',
+      'Machined Hollow Aluminum Pipe',
+      'Retractable hollow high-pressure oil dispensing pipe concealed inside the cylindrical left amber lamp recess.',
+      [0.88, 0.25, -1.15],
+      [lampBackCup, wellOuterShell, wellChromeRim, wellInnerRecess, ...leftOilArms]
+    );
+    leftOilNozzle.rotation.x = -Math.PI / 2; // +Y hollow tip points toward -Z (rear)
+    leftOilNozzle.position.set(0.6325, 0.770, -2.165);
+    root.add(leftOilNozzle);
 
-  // --- A. Volumetric Billowing Smoke Screen (Half-Lambert Lit FBM Cloud Shader) ---
-  const SMOKE_COUNT = 420;
-  const smokePositions = new Float32Array(SMOKE_COUNT * 3);
-  const smokeAges = new Float32Array(SMOKE_COUNT);
-  const smokeSizes = new Float32Array(SMOKE_COUNT);
-  const smokeSeeds = new Float32Array(SMOKE_COUNT);
-  const smokeRots = new Float32Array(SMOKE_COUNT);
-  const smokeParticles: SmokeParticle[] = [];
+    // Cohesive Machined Q-Branch Oil Pump & Manifold Assembly (tucked cleanly inside the rear left fender cavity at x <= 0.56)
+    // Uses a shared semanticDir so the entire pump, rack, and braided hose explode together as one connected mechanical unit!
+    const oilUnitSemanticDir: [number, number, number] = [0.88, 0.25, -1.15];
 
-  for (let i = 0; i < SMOKE_COUNT; i++) {
-    smokeParticles.push({
-      active: false,
-      age: 0,
-      life: 3.4,
-      pos: new THREE.Vector3(0, -10, 0),
-      vel: new THREE.Vector3(),
-      baseSize: 1.0,
-      seed: Math.random() * 100,
-      rot: Math.random() * Math.PI * 2,
-    });
-    smokePositions[i * 3 + 1] = -10;
-  }
+    const rackGeo = new THREE.BoxGeometry(0.048, 0.195, 0.058);
+    // Add upper manifold neck and lower pump cradle bosses directly into the rack mesh
+    const oilRackFrame = register(
+      new THREE.Mesh(rackGeo, aluFrameMat),
+      'Q-Branch Oil Pump Mounting Frame',
+      'CNC-Machined Billet Aluminum Bulkhead',
+      'Internal left-wing structural bulkhead supporting the pressurized oil pump, hex fittings, and upper nozzle well.',
+      oilUnitSemanticDir
+    );
+    oilRackFrame.position.set(0.578, 0.695, -2.112);
 
-  const smokeGeo = new THREE.BufferGeometry();
-  smokeGeo.setAttribute('position', new THREE.BufferAttribute(smokePositions, 3));
-  smokeGeo.setAttribute('aAge', new THREE.BufferAttribute(smokeAges, 1));
-  smokeGeo.setAttribute('aSize', new THREE.BufferAttribute(smokeSizes, 1));
-  smokeGeo.setAttribute('aSeed', new THREE.BufferAttribute(smokeSeeds, 1));
-  smokeGeo.setAttribute('aRot', new THREE.BufferAttribute(smokeRots, 1));
+    // Upper horizontal manifold block connecting the bulkhead column cleanly to the rear of the cylindrical nozzle well
+    const upperManifold = new THREE.Mesh(
+      new THREE.BoxGeometry(0.088, 0.046, 0.048),
+      aluFrameMat
+    );
+    upperManifold.position.set(0.026, 0.075, -0.020);
+    oilRackFrame.add(upperManifold);
 
-  const smokeMat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.NormalBlending,
-    uniforms: {
-      uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
-      uLightDir: { value: new THREE.Vector3(0.4, 0.85, 0.35).normalize() },
-    },
-    vertexShader: `
+    // Brass AN-8 hex bulkhead inlet fitting on the upper manifold where the braided hose terminates
+    const upperHexFitting = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.012, 0.012, 0.024, 6),
+      brassMat
+    );
+    upperHexFitting.rotation.x = Math.PI / 2;
+    upperHexFitting.position.set(-0.014, 0.075, 0.018);
+    oilRackFrame.add(upperHexFitting);
+
+    // Twin machined mounting clamps holding the pressurized cylinder to the vertical bulkhead
+    for (const cz of [0.025, 0.085]) {
+      const clampCollar = new THREE.Mesh(
+        new THREE.BoxGeometry(0.044, 0.022, 0.018),
+        gunmetalMat
+      );
+      clampCollar.position.set(-0.008, -0.058, cz);
+      oilRackFrame.add(clampCollar);
+    }
+    root.add(oilRackFrame);
+
+    const oilPumpCylinder = register(
+      new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.145, 24), aluFrameMat),
+      'Pressurized Oil Slick Pump Cylinder',
+      'Turned Aluminum & Brass Manifold',
+      'High-pressure hydraulic accumulator and pump driving slick oil through the braided line to the taillight nozzle.',
+      oilUnitSemanticDir
+    );
+    oilPumpCylinder.rotation.x = Math.PI / 2;
+    oilPumpCylinder.position.set(0.564, 0.635, -2.035);
+
+    // Front & rear turned gunmetal end-caps + top brass AN-8 outlet fitting on the pump cylinder (local +Y is world +Z)
+    const frontEndCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0255, 0.0255, 0.014, 24),
+      gunmetalMat
+    );
+    frontEndCap.position.set(0, 0.068, 0);
+    oilPumpCylinder.add(frontEndCap);
+
+    const rearEndCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0255, 0.0255, 0.014, 24),
+      gunmetalMat
+    );
+    rearEndCap.position.set(0, -0.068, 0);
+    oilPumpCylinder.add(rearEndCap);
+
+    const lowerHexFitting = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.012, 0.012, 0.022, 6),
+      brassMat
+    );
+    lowerHexFitting.rotation.x = -Math.PI / 2; // points upward in world Y (local -Z)
+    lowerHexFitting.position.set(0, 0.052, -0.026);
+    oilPumpCylinder.add(lowerHexFitting);
+    root.add(oilPumpCylinder);
+
+    // Closed-cap braided hydraulic hose routing smoothly from the pump's brass outlet fitting to the upper manifold's brass inlet fitting
+    const hoseCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.564, 0.655, -1.983),
+      new THREE.Vector3(0.564, 0.725, -1.972),
+      new THREE.Vector3(0.564, 0.768, -2.018),
+      new THREE.Vector3(0.564, 0.770, -2.088),
+    ]);
+    const oilHose = register(
+      new THREE.Mesh(new THREE.TubeGeometry(hoseCurve, 28, 0.0082, 14, false), rubberPadMat),
+      'High-Pressure Oil Feed Hose',
+      'Reinforced Braided Hydraulic Line',
+      'Pressurized hydraulic feed line with swaged brass ferrules connecting the pump cylinder to the upper nozzle manifold.',
+      oilUnitSemanticDir
+    );
+    // Swaged chrome hose ferrules sealing both ends of the tube so there is zero open geometry
+    const ferruleLower = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0102, 0.0102, 0.016, 14),
+      chromeMat
+    );
+    ferruleLower.position.set(0.564, 0.662, -1.983);
+    oilHose.add(ferruleLower);
+
+    const ferruleUpper = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.0102, 0.0102, 0.016, 14),
+      chromeMat
+    );
+    ferruleUpper.rotation.x = Math.PI / 2;
+    ferruleUpper.position.set(0.564, 0.770, -2.085);
+    oilHose.add(ferruleUpper);
+    root.add(oilHose);
+
+    // --- 5B. RIGHT TAILLIGHT (-X): Bottom-Hinged Cluster + Caltrop / Nail Dispenser ---
+    const caltropUnitSemanticDir: [number, number, number] = [-0.88, 0.25, -1.15];
+    const rightCaltropPivot = new THREE.Group();
+    rightCaltropPivot.position.copy(
+      tailLightSplits?.rightClusterPivotPos ?? new THREE.Vector3(-0.6325, 0.556, -2.172)
+    );
+    root.add(rightCaltropPivot);
+
+    if (tailLightSplits) {
+      for (const m of tailLightSplits.rightClusterMeshes) {
+        register(
+          m,
+          'Right Taillight Cluster (Caltrop Hatch)',
+          'Bottom-Hinged Lucas Cluster',
+          'Entire 3-lens right taillight assembly hinged at the bottom to drop open and release road caltrops.',
+          caltropUnitSemanticDir
+        );
+        rightCaltropPivot.add(m);
+      }
+    }
+
+    // Contoured stadium-profile backing plate behind the 3-lens right taillight cluster
+    const rightCaltropCompanions: THREE.Mesh[] = [];
+    for (const ly of [0.042, 0.128, 0.214]) {
+      const clusterBackCup = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.041, 0.039, 0.012, 28),
+        gunmetalMat
+      );
+      clusterBackCup.rotation.x = Math.PI / 2;
+      clusterBackCup.position.set(0, ly, 0.002);
+      rightCaltropPivot.add(clusterBackCup);
+      rightCaltropCompanions.push(clusterBackCup);
+    }
+
+    // Contoured recessed caltrop housing behind the right taillight cluster
+    const rightHousingGroup = new THREE.Group();
+    rightHousingGroup.position.set(-0.6325, 0.684, -2.155);
+    for (const wy of [-0.086, 0.0, 0.086]) {
+      const wellShell = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.040, 0.040, 0.044, 28),
+        gunmetalMat
+      );
+      wellShell.rotation.x = Math.PI / 2;
+      wellShell.position.set(0, wy, 0);
+      rightHousingGroup.add(wellShell);
+
+      const wellInner = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.035, 0.035, 0.042, 24),
+        cavityMat
+      );
+      wellInner.rotation.x = Math.PI / 2;
+      wellInner.position.set(0, wy, -0.002);
+      rightHousingGroup.add(wellInner);
+      rightCaltropCompanions.push(wellShell, wellInner);
+    }
+    root.add(rightHousingGroup);
+
+    const rightHinge = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.056, 12), chromeMat);
+    rightHinge.rotation.z = Math.PI / 2;
+    rightCaltropPivot.add(rightHinge);
+    rightCaltropCompanions.push(rightHinge);
+
+    const caltropHopper = register(
+      new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.195, 0.072), aluFrameMat),
+      'Caltrop Magazine & Ejector Rack',
+      'Machined Aluminum Hopper',
+      'Internal right-wing vertical magazine feeding 4-sided steel tire-shredding caltrops into the twin launch chutes.',
+      caltropUnitSemanticDir,
+      rightCaltropCompanions
+    );
+    caltropHopper.position.set(-0.585, 0.684, -2.095);
+    const hopperNeck = new THREE.Mesh(
+      new THREE.BoxGeometry(0.075, 0.16, 0.045),
+      gunmetalMat
+    );
+    hopperNeck.position.set(-0.028, 0, -0.038);
+    caltropHopper.add(hopperNeck);
+    root.add(caltropHopper);
+
+    // Hollow machined caltrop launch chutes (LatheGeometry with dark recessed inner bore)
+    const chuteGeo = new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.0135, -0.045),
+        new THREE.Vector2(0.0135, 0.045),
+        new THREE.Vector2(0.0115, 0.046),
+        new THREE.Vector2(0.0095, 0.046),
+        new THREE.Vector2(0.0090, -0.035),
+        new THREE.Vector2(0.0, -0.035),
+      ],
+      20
+    );
+    for (const cx of [-0.646, -0.619]) {
+      const chute = register(
+        new THREE.Mesh(chuteGeo, gunmetalMat),
+        'Caltrop Ejector Chute',
+        'Hardened Steel Launch Tube',
+        'Spring-loaded dual hollow launch chute expelling four-sided caltrops onto the road behind.',
+        caltropUnitSemanticDir
+      );
+      chute.rotation.x = -Math.PI / 2 + 0.12;
+      chute.position.set(cx, 0.675, -2.138);
+      root.add(chute);
+    }
+
+    // --- A. Volumetric Billowing Smoke Screen (Half-Lambert Lit FBM Cloud Shader) ---
+    const SMOKE_COUNT = 420;
+    const smokePositions = new Float32Array(SMOKE_COUNT * 3);
+    const smokeAges = new Float32Array(SMOKE_COUNT);
+    const smokeSizes = new Float32Array(SMOKE_COUNT);
+    const smokeSeeds = new Float32Array(SMOKE_COUNT);
+    const smokeRots = new Float32Array(SMOKE_COUNT);
+    const smokeParticles: SmokeParticle[] = [];
+
+    for (let i = 0; i < SMOKE_COUNT; i++) {
+      smokeParticles.push({
+        active: false,
+        age: 0,
+        life: 3.4,
+        pos: new THREE.Vector3(0, -10, 0),
+        vel: new THREE.Vector3(),
+        baseSize: 1.0,
+        seed: Math.random() * 100,
+        rot: Math.random() * Math.PI * 2,
+      });
+      smokePositions[i * 3 + 1] = -10;
+    }
+
+    const smokeGeo = new THREE.BufferGeometry();
+    smokeGeo.setAttribute('position', new THREE.BufferAttribute(smokePositions, 3));
+    smokeGeo.setAttribute('aAge', new THREE.BufferAttribute(smokeAges, 1));
+    smokeGeo.setAttribute('aSize', new THREE.BufferAttribute(smokeSizes, 1));
+    smokeGeo.setAttribute('aSeed', new THREE.BufferAttribute(smokeSeeds, 1));
+    smokeGeo.setAttribute('aRot', new THREE.BufferAttribute(smokeRots, 1));
+
+    const smokeMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+      uniforms: {
+        uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+        uLightDir: { value: new THREE.Vector3(0.4, 0.85, 0.35).normalize() },
+      },
+      vertexShader: `
       attribute float aAge;
       attribute float aSize;
       attribute float aSeed;
@@ -1400,7 +1538,7 @@ export function createQBranchGadgetsRig(
         gl_PointSize = aSize * grow * uPixelRatio * (620.0 / max(0.5, -mvPosition.z));
       }
     `,
-    fragmentShader: `
+      fragmentShader: `
       uniform vec3 uLightDir;
       varying float vAge;
       varying float vSeed;
@@ -1456,41 +1594,41 @@ export function createQBranchGadgetsRig(
         gl_FragColor = vec4(col, alpha);
       }
     `,
-  });
-
-  const smokePoints = new THREE.Points(smokeGeo, smokeMat);
-  smokePoints.frustumCulled = false;
-  smokePoints.renderOrder = 50; // Always render after transparent car glass, lights, dashboard, and badges
-  root.add(smokePoints);
-
-  // --- B. Cohesive High-Viscosity Oil Stream, Connected Liquid Packets & Metaball Puddle ---
-  const OIL_COUNT = 180;
-  const oilDroplets: OilDroplet[] = [];
-  const oilSeeds = new Float32Array(OIL_COUNT);
-  for (let i = 0; i < OIL_COUNT; i++) {
-    oilDroplets.push({
-      active: false,
-      age: 0,
-      life: 1.35,
-      radius: 0.0085,
-      elongation: 5.5,
-      pos: new THREE.Vector3(0, -10, 0),
-      vel: new THREE.Vector3(),
     });
-    oilSeeds[i] = (i * 0.42) % 62.8;
-  }
 
-  const blobGeo = new THREE.SphereGeometry(1.0, 18, 14);
-  blobGeo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(oilSeeds, 1));
+    const smokePoints = new THREE.Points(smokeGeo, smokeMat);
+    smokePoints.frustumCulled = false;
+    smokePoints.renderOrder = 50; // Always render after transparent car glass, lights, dashboard, and badges
+    root.add(smokePoints);
 
-  // Shared Beer-Lambert + IOR 1.47 dielectric shader with smooth cohesive capsule deformation
-  const oilBlobMat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: true,
-    uniforms: {
-      uTime: { value: 0 },
-    },
-    vertexShader: `
+    // --- B. Cohesive High-Viscosity Oil Stream, Connected Liquid Packets & Metaball Puddle ---
+    const OIL_COUNT = 180;
+    const oilDroplets: OilDroplet[] = [];
+    const oilSeeds = new Float32Array(OIL_COUNT);
+    for (let i = 0; i < OIL_COUNT; i++) {
+      oilDroplets.push({
+        active: false,
+        age: 0,
+        life: 1.35,
+        radius: 0.0085,
+        elongation: 5.5,
+        pos: new THREE.Vector3(0, -10, 0),
+        vel: new THREE.Vector3(),
+      });
+      oilSeeds[i] = (i * 0.42) % 62.8;
+    }
+
+    const blobGeo = new THREE.SphereGeometry(1.0, 18, 14);
+    blobGeo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(oilSeeds, 1));
+
+    // Shared Beer-Lambert + IOR 1.47 dielectric shader with smooth cohesive capsule deformation
+    const oilBlobMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: true,
+      uniforms: {
+        uTime: { value: 0 },
+      },
+      vertexShader: `
         attribute float aSeed;
         varying vec3 vNormal;
         varying vec3 vViewDir;
@@ -1515,7 +1653,7 @@ export function createQBranchGadgetsRig(
           gl_Position = projectionMatrix * viewMatrix * wp;
         }
       `,
-    fragmentShader: `
+      fragmentShader: `
         varying vec3 vNormal;
         varying vec3 vViewDir;
         varying float vAxial;
@@ -1545,52 +1683,52 @@ export function createQBranchGadgetsRig(
           gl_FragColor = vec4(col, alpha);
         }
       `,
-  });
+    });
 
-  const oilBlobInstanced = new THREE.InstancedMesh(blobGeo, oilBlobMat, OIL_COUNT);
-  for (let i = 0; i < OIL_COUNT; i++) {
-    _dummyObj.position.set(0, -10, 0);
-    _dummyObj.scale.setScalar(0.0001);
-    _dummyObj.updateMatrix();
-    oilBlobInstanced.setMatrixAt(i, _dummyObj.matrix);
-  }
-  oilBlobInstanced.instanceMatrix.needsUpdate = true;
-  oilBlobInstanced.frustumCulled = false;
-  oilBlobInstanced.renderOrder = 2;
-  root.add(oilBlobInstanced);
+    const oilBlobInstanced = new THREE.InstancedMesh(blobGeo, oilBlobMat, OIL_COUNT);
+    for (let i = 0; i < OIL_COUNT; i++) {
+      _dummyObj.position.set(0, -10, 0);
+      _dummyObj.scale.setScalar(0.0001);
+      _dummyObj.updateMatrix();
+      oilBlobInstanced.setMatrixAt(i, _dummyObj.matrix);
+    }
+    oilBlobInstanced.instanceMatrix.needsUpdate = true;
+    oilBlobInstanced.frustumCulled = false;
+    oilBlobInstanced.renderOrder = 2;
+    root.add(oilBlobInstanced);
 
-  // Nozzle-anchored continuous ballistic viscous oil stream (matches gravity parabolic trajectory)
-  const filCurvePts: THREE.Vector3[] = [];
-  for (let i = 0; i <= 24; i++) {
-    const u = i / 24;
-    const distZ = u * 0.72; // Extends 0.72m along the ballistic arc before pinching into long ribbons
-    const flightT = distZ / 1.38;
-    const dropY = 0.04 * flightT - 0.5 * 3.8 * flightT * flightT;
-    filCurvePts.push(new THREE.Vector3(0, dropY, -distZ));
-  }
-  const filCurve = new THREE.CatmullRomCurve3(filCurvePts);
-  const filGeo = new THREE.TubeGeometry(filCurve, 44, 1.0, 16, false);
-  const filPos = filGeo.attributes.position;
-  const filUv = filGeo.attributes.uv;
-  const filPt = new THREE.Vector3();
-  for (let i = 0; i < filPos.count; i++) {
-    const u = filUv.getX(i);
-    const c = filCurve.getPointAt(THREE.MathUtils.clamp(u, 0, 1));
-    const r = THREE.MathUtils.lerp(0.0062, 0.0040, Math.pow(u, 0.65));
-    filPt.fromBufferAttribute(filPos, i).sub(c).multiplyScalar(r).add(c);
-    filPos.setXYZ(i, filPt.x, filPt.y, filPt.z);
-  }
-  filGeo.computeVertexNormals();
+    // Nozzle-anchored continuous ballistic viscous oil stream (matches gravity parabolic trajectory)
+    const filCurvePts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 24; i++) {
+      const u = i / 24;
+      const distZ = u * 0.72; // Extends 0.72m along the ballistic arc before pinching into long ribbons
+      const flightT = distZ / 1.38;
+      const dropY = 0.04 * flightT - 0.5 * 3.8 * flightT * flightT;
+      filCurvePts.push(new THREE.Vector3(0, dropY, -distZ));
+    }
+    const filCurve = new THREE.CatmullRomCurve3(filCurvePts);
+    const filGeo = new THREE.TubeGeometry(filCurve, 44, 1.0, 16, false);
+    const filPos = filGeo.attributes.position;
+    const filUv = filGeo.attributes.uv;
+    const filPt = new THREE.Vector3();
+    for (let i = 0; i < filPos.count; i++) {
+      const u = filUv.getX(i);
+      const c = filCurve.getPointAt(THREE.MathUtils.clamp(u, 0, 1));
+      const r = THREE.MathUtils.lerp(0.0062, 0.0040, Math.pow(u, 0.65));
+      filPt.fromBufferAttribute(filPos, i).sub(c).multiplyScalar(r).add(c);
+      filPos.setXYZ(i, filPt.x, filPt.y, filPt.z);
+    }
+    filGeo.computeVertexNormals();
 
-  const oilFilamentMat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: true,
-    uniforms: {
-      uTime: { value: 0 },
-      uActive: { value: 0 },
-      uLength: { value: 1 },
-    },
-    vertexShader: `
+    const oilFilamentMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: true,
+      uniforms: {
+        uTime: { value: 0 },
+        uActive: { value: 0 },
+        uLength: { value: 1 },
+      },
+      vertexShader: `
         varying vec2 vUv;
         varying vec3 vNormal;
         varying vec3 vViewDir;
@@ -1616,7 +1754,7 @@ export function createQBranchGadgetsRig(
           gl_Position = projectionMatrix * viewMatrix * wp;
         }
       `,
-    fragmentShader: `
+      fragmentShader: `
         varying vec2 vUv;
         varying vec3 vNormal;
         varying vec3 vViewDir;
@@ -1643,30 +1781,30 @@ export function createQBranchGadgetsRig(
           gl_FragColor = vec4(col, uActive * mix(0.94, 1.0, tipFade));
         }
       `,
-  });
-  const oilFilamentMesh = new THREE.Mesh(filGeo, oilFilamentMat);
-  oilFilamentMesh.position.set(0.6325, 0.770, -2.250);
-  oilFilamentMesh.renderOrder = 2;
-  root.add(oilFilamentMesh);
+    });
+    const oilFilamentMesh = new THREE.Mesh(filGeo, oilFilamentMat);
+    oilFilamentMesh.position.set(0.6325, 0.770, -2.250);
+    oilFilamentMesh.renderOrder = 2;
+    root.add(oilFilamentMesh);
 
-  const MAX_METABALLS = 36;
-  const oilMetaballs: OilMetaball[] = [];
-  const oilBallUniforms: THREE.Vector4[] = [];
-  for (let i = 0; i < MAX_METABALLS; i++) {
-    oilMetaballs.push({ active: false, x: 0, z: -10, vx: 0, vz: 0, r: 0 });
-    oilBallUniforms.push(new THREE.Vector4(0, -10, 0, 0));
-  }
-  const oilImpact = new THREE.Vector3(0.63, -3.5, 10.0);
+    const MAX_METABALLS = 36;
+    const oilMetaballs: OilMetaball[] = [];
+    const oilBallUniforms: THREE.Vector4[] = [];
+    for (let i = 0; i < MAX_METABALLS; i++) {
+      oilMetaballs.push({ active: false, x: 0, z: -10, vx: 0, vz: 0, r: 0 });
+      oilBallUniforms.push(new THREE.Vector4(0, -10, 0, 0));
+    }
+    const oilImpact = new THREE.Vector3(0.63, -3.5, 10.0);
 
-  const oilPuddleMat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    uniforms: {
-      uBalls: { value: oilBallUniforms },
-      uImpact: { value: oilImpact },
-      uTime: { value: 0.0 },
-    },
-    vertexShader: `
+    const oilPuddleMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        uBalls: { value: oilBallUniforms },
+        uImpact: { value: oilImpact },
+        uTime: { value: 0.0 },
+      },
+      vertexShader: `
       varying vec3 vWorldPos;
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
@@ -1674,7 +1812,7 @@ export function createQBranchGadgetsRig(
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
-    fragmentShader: `
+      fragmentShader: `
       varying vec3 vWorldPos;
       uniform vec4 uBalls[36];
       uniform vec3 uImpact;
@@ -1773,988 +1911,995 @@ export function createQBranchGadgetsRig(
         #include <colorspace_fragment>
       }
     `,
-  });
-
-  const oilPuddle = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 5.4), oilPuddleMat);
-  oilPuddle.rotation.x = -Math.PI / 2;
-  oilPuddle.position.set(0.60, 0.003, -3.90);
-  oilPuddle.renderOrder = 1;
-  root.add(oilPuddle);
-
-  // --- C. Four-Sided Steel Caltrops (InstancedMesh, Right Taillight Dispenser) ---
-  const CALTROP_COUNT = 64;
-  const caltrops: CaltropItem[] = [];
-  for (let i = 0; i < CALTROP_COUNT; i++) {
-    caltrops.push({
-      active: false,
-      settled: false,
-      bounces: 0,
-      age: 0,
-      life: 6.5,
-      pos: new THREE.Vector3(0, -10, 0),
-      vel: new THREE.Vector3(),
-      rot: new THREE.Euler(),
-      angVel: new THREE.Vector3(),
-      restRotY: 0,
     });
-  }
-  const caltropGeo = buildTetraCaltropGeometry(0.024);
-  const caltropMat = new THREE.MeshStandardMaterial({
-    color: 0xcbd5e1,
-    metalness: 0.9,
-    roughness: 0.28,
-  });
-  const caltropInstanced = new THREE.InstancedMesh(caltropGeo, caltropMat, CALTROP_COUNT);
-  for (let i = 0; i < CALTROP_COUNT; i++) {
-    _dummyObj.position.set(0, -10, 0);
-    _dummyObj.scale.setScalar(0.001);
-    _dummyObj.updateMatrix();
-    caltropInstanced.setMatrixAt(i, _dummyObj.matrix);
-  }
-  caltropInstanced.instanceMatrix.needsUpdate = true;
-  caltropInstanced.frustumCulled = false;
-  root.add(caltropInstanced);
 
-  // =========================================================================
-  // 6. REAR WHEEL TELESCOPING ROMAN-CHARIOT TYRE SLASHERS (Goldfinger, 1964)
-  // =========================================================================
-  // Uses the actual 3-eared Borrani knock-off spinner extracted directly from the rear wire-wheel GLB mesh
-  // (Comp 77/64 on Ani_Wheel_BL44 and Comp 33 on Ani_Disc_Scale_BR6), while the inner splined wheel hub barrel
-  // and all 72 wire spokes remain mounted on the wheel!
-  // - When stowed (0%): the original 3-eared knock-off spinner sits at its exact factory position (0.0mm offset) on the wheel hub.
-  // - When activated: the original 3-eared knock-off spinner separates outward from the wheel hub on a CNC-machined
-  //   telescoping steel axle shaft emerging out of the center of the stationary wheel hub bore while spinning at wheel speed!
-  const tyreSlasherUnits: TyreSlasherUnit[] = [];
-  const rearHubConfigs: Array<{
-    side: 'Left' | 'Right';
-    sideSign: number;
-    pivotPos: THREE.Vector3;
-    extractedMeshes: THREE.Mesh[];
-  }> = [
-      {
-        side: 'Left',
-        sideSign: 1,
-        pivotPos:
-          rearSpinnerExtract?.leftSpinnerPivotPos ??
-          new THREE.Vector3(0.8175, 0.3582, -1.0177),
-        extractedMeshes: rearSpinnerExtract?.leftSpinnerMeshes ?? [],
-      },
-      {
-        side: 'Right',
-        sideSign: -1,
-        pivotPos:
-          rearSpinnerExtract?.rightSpinnerPivotPos ??
-          new THREE.Vector3(-0.8177, 0.3585, -1.0181),
-        extractedMeshes: rearSpinnerExtract?.rightSpinnerMeshes ?? [],
-      },
+    const oilPuddle = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 5.4), oilPuddleMat);
+    oilPuddle.rotation.x = -Math.PI / 2;
+    oilPuddle.position.set(0.60, 0.003, -3.90);
+    oilPuddle.renderOrder = 1;
+    root.add(oilPuddle);
+
+    // --- C. Four-Sided Steel Caltrops (InstancedMesh, Right Taillight Dispenser) ---
+    const CALTROP_COUNT = 64;
+    const caltrops: CaltropItem[] = [];
+    for (let i = 0; i < CALTROP_COUNT; i++) {
+      caltrops.push({
+        active: false,
+        settled: false,
+        bounces: 0,
+        age: 0,
+        life: 6.5,
+        pos: new THREE.Vector3(0, -10, 0),
+        vel: new THREE.Vector3(),
+        rot: new THREE.Euler(),
+        angVel: new THREE.Vector3(),
+        restRotY: 0,
+      });
+    }
+    const caltropGeo = buildTetraCaltropGeometry(0.024);
+    const caltropMat = new THREE.MeshStandardMaterial({
+      color: 0xcbd5e1,
+      metalness: 0.9,
+      roughness: 0.28,
+    });
+    const caltropInstanced = new THREE.InstancedMesh(caltropGeo, caltropMat, CALTROP_COUNT);
+    for (let i = 0; i < CALTROP_COUNT; i++) {
+      _dummyObj.position.set(0, -10, 0);
+      _dummyObj.scale.setScalar(0.001);
+      _dummyObj.updateMatrix();
+      caltropInstanced.setMatrixAt(i, _dummyObj.matrix);
+    }
+    caltropInstanced.instanceMatrix.needsUpdate = true;
+    caltropInstanced.frustumCulled = false;
+    root.add(caltropInstanced);
+
+    // =========================================================================
+    // 6. REAR WHEEL TELESCOPING ROMAN-CHARIOT TYRE SLASHERS (Goldfinger, 1964)
+    // =========================================================================
+    // Uses the actual 3-eared Borrani knock-off spinner extracted directly from the rear wire-wheel GLB mesh
+    // (Comp 77/64 on Ani_Wheel_BL44 and Comp 33 on Ani_Disc_Scale_BR6), while the inner splined wheel hub barrel
+    // and all 72 wire spokes remain mounted on the wheel!
+    // - When stowed (0%): the original 3-eared knock-off spinner sits at its exact factory position (0.0mm offset) on the wheel hub.
+    // - When activated: the original 3-eared knock-off spinner separates outward from the wheel hub on a CNC-machined
+    //   telescoping steel axle shaft emerging out of the center of the stationary wheel hub bore while spinning at wheel speed!
+    const tyreSlasherUnits: TyreSlasherUnit[] = [];
+    const rearHubConfigs: Array<{
+      side: 'Left' | 'Right';
+      sideSign: number;
+      pivotPos: THREE.Vector3;
+      extractedMeshes: THREE.Mesh[];
+    }> = [
+        {
+          side: 'Left',
+          sideSign: 1,
+          pivotPos:
+            rearSpinnerExtract?.leftSpinnerPivotPos ??
+            new THREE.Vector3(0.8175, 0.3582, -1.0177),
+          extractedMeshes: rearSpinnerExtract?.leftSpinnerMeshes ?? [],
+        },
+        {
+          side: 'Right',
+          sideSign: -1,
+          pivotPos:
+            rearSpinnerExtract?.rightSpinnerPivotPos ??
+            new THREE.Vector3(-0.8177, 0.3585, -1.0181),
+          extractedMeshes: rearSpinnerExtract?.rightSpinnerMeshes ?? [],
+        },
+      ];
+
+    // Precision LatheGeometry profile for the stationary wheel-hub axle collar & splined bore seat
+    // (revealed on the wheel hub face when the 3-eared knock-off spinner telescopes outward)
+    const hubSeatPoints = [
+      new THREE.Vector2(0.0, 0.002),
+      new THREE.Vector2(0.0175, 0.002),
+      new THREE.Vector2(0.0185, -0.008),
+      new THREE.Vector2(0.0255, -0.008),
+      new THREE.Vector2(0.0275, -0.004),
+      new THREE.Vector2(0.0315, -0.002),
+      new THREE.Vector2(0.0335, -0.004),
+      new THREE.Vector2(0.0345, -0.016),
     ];
+    const hubSeatGeo = new THREE.LatheGeometry(hubSeatPoints, 32);
 
-  // Precision LatheGeometry profile for the stationary wheel-hub axle collar & splined bore seat
-  // (revealed on the wheel hub face when the 3-eared knock-off spinner telescopes outward)
-  const hubSeatPoints = [
-    new THREE.Vector2(0.0, 0.002),
-    new THREE.Vector2(0.0175, 0.002),
-    new THREE.Vector2(0.0185, -0.008),
-    new THREE.Vector2(0.0255, -0.008),
-    new THREE.Vector2(0.0275, -0.004),
-    new THREE.Vector2(0.0315, -0.002),
-    new THREE.Vector2(0.0335, -0.004),
-    new THREE.Vector2(0.0345, -0.016),
-  ];
-  const hubSeatGeo = new THREE.LatheGeometry(hubSeatPoints, 32);
-
-  // Stage-1 Machined Fluted Telescoping Outer Drive Sleeve (LatheGeometry with 4 turned lubrication/locking lands)
-  const stage1Points: THREE.Vector2[] = [
-    new THREE.Vector2(0.0165, 0.0),
-    new THREE.Vector2(0.0228, 0.0),
-    new THREE.Vector2(0.0235, 0.008),
-    new THREE.Vector2(0.0218, 0.010),
-  ];
-  for (let g = 0; g < 4; g++) {
-    const y0 = 0.014 + g * 0.026;
-    stage1Points.push(
-      new THREE.Vector2(0.0218, y0),
-      new THREE.Vector2(0.0200, y0 + 0.002),
-      new THREE.Vector2(0.0200, y0 + 0.007),
-      new THREE.Vector2(0.0218, y0 + 0.009)
-    );
-  }
-  stage1Points.push(
-    new THREE.Vector2(0.0218, 0.122),
-    new THREE.Vector2(0.0226, 0.125),
-    new THREE.Vector2(0.0226, 0.132),
-    new THREE.Vector2(0.0165, 0.134)
-  );
-  const stage1LatheGeo = new THREE.LatheGeometry(stage1Points, 32);
-
-  // Stage-2 Inner Telescoping Drive Shaft (dark-nitride guide journal + mirror-polished chrome extension shaft + flared spinner boss)
-  const stage2ChromeGeo = new THREE.LatheGeometry(
-    [
-      new THREE.Vector2(0.0155, 0.048),
-      new THREE.Vector2(0.0178, 0.050),
-      new THREE.Vector2(0.0178, 0.155),
-      new THREE.Vector2(0.0215, 0.168),
-      new THREE.Vector2(0.0275, 0.175),
-      new THREE.Vector2(0.0, 0.175),
-    ],
-    32
-  );
-
-  for (const cfg of rearHubConfigs) {
-    const slasherBaseDir: [number, number, number] = [cfg.sideSign * 2.35, -0.08, -0.35];
-    const slasherStage1Dir: [number, number, number] = [cfg.sideSign * 2.55, -0.08, -0.35];
-    const slasherStage2Dir: [number, number, number] = [cfg.sideSign * 2.75, -0.08, -0.35];
-    const slasherHeadDir: [number, number, number] = [cfg.sideSign * 2.95, -0.08, -0.35];
-    const rootGroup = new THREE.Group();
-    rootGroup.position.copy(cfg.pivotPos);
-    root.add(rootGroup);
-
-    // Spin group rotates around the world X axle axis (outward is +X on Left, -X on Right)
-    const spinGroup = new THREE.Group();
-    rootGroup.add(spinGroup);
-
-    // Axial group orienting local +Y outward along the wheel axle (+X for Left, -X for Right) for cylindrical lathe parts
-    const axleAligned = new THREE.Group();
-    axleAligned.rotation.z = cfg.sideSign > 0 ? -Math.PI / 2 : Math.PI / 2;
-    spinGroup.add(axleAligned);
-
-    // 1. Stationary/Hub-Seated Machined Splined Axle Collar (stays attached to the wheel hub face when the spinner separates)
-    const hubBoreSeal = new THREE.Mesh(
-      new THREE.TorusGeometry(0.0225, 0.0022, 12, 28),
-      gunmetalMat
-    );
-    hubBoreSeal.rotation.x = Math.PI / 2;
-    hubBoreSeal.position.y = -0.001;
-    axleAligned.add(hubBoreSeal);
-
-    const hubCollar = register(
-      new THREE.Mesh(hubSeatGeo, chromeMat),
-      `Rear ${cfg.side} Wheel Hub Axle Seat`,
-      'CNC-Machined Chrome Splined Hub',
-      'Precision-machined center-lock wheel hub collar and internal axle bore from which the telescoping tyre-slasher shaft emerges.',
-      slasherBaseDir,
-      [hubBoreSeal]
-    );
-    axleAligned.add(hubCollar);
-
-    // 2. Stage-1 Fluted Telescoping Outer Sleeve (emerges from inside the wheel hub bore when activated)
-    const stage1Sleeve = new THREE.Group();
-    stage1Sleeve.visible = false;
-    axleAligned.add(stage1Sleeve);
-
-    const stage1Wipers: THREE.Mesh[] = [];
-    const flutedSleeveMesh = register(
-      new THREE.Mesh(stage1LatheGeo, chromeMat),
-      `Rear ${cfg.side} Tyre Slasher Stage-1 Fluted Sleeve`,
-      'Turned & Grooved High-Tensile Steel',
-      'First-stage telescoping fluted steel sleeve emerging from the center of the rear wire-wheel hub.',
-      slasherStage1Dir,
-      stage1Wipers
-    );
-    stage1Sleeve.add(flutedSleeveMesh);
-
-    // Dark gunmetal oil-seal wiper rings seated in the turned grooves
+    // Stage-1 Machined Fluted Telescoping Outer Drive Sleeve (LatheGeometry with 4 turned lubrication/locking lands)
+    const stage1Points: THREE.Vector2[] = [
+      new THREE.Vector2(0.0165, 0.0),
+      new THREE.Vector2(0.0228, 0.0),
+      new THREE.Vector2(0.0235, 0.008),
+      new THREE.Vector2(0.0218, 0.010),
+    ];
     for (let g = 0; g < 4; g++) {
-      const yGroove = 0.0185 + g * 0.026;
-      const wiper = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.0204, 0.0204, 0.0045, 24),
+      const y0 = 0.014 + g * 0.026;
+      stage1Points.push(
+        new THREE.Vector2(0.0218, y0),
+        new THREE.Vector2(0.0200, y0 + 0.002),
+        new THREE.Vector2(0.0200, y0 + 0.007),
+        new THREE.Vector2(0.0218, y0 + 0.009)
+      );
+    }
+    stage1Points.push(
+      new THREE.Vector2(0.0218, 0.122),
+      new THREE.Vector2(0.0226, 0.125),
+      new THREE.Vector2(0.0226, 0.132),
+      new THREE.Vector2(0.0165, 0.134)
+    );
+    const stage1LatheGeo = new THREE.LatheGeometry(stage1Points, 32);
+
+    // Stage-2 Inner Telescoping Drive Shaft (dark-nitride guide journal + mirror-polished chrome extension shaft + flared spinner boss)
+    const stage2ChromeGeo = new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.0155, 0.048),
+        new THREE.Vector2(0.0178, 0.050),
+        new THREE.Vector2(0.0178, 0.155),
+        new THREE.Vector2(0.0215, 0.168),
+        new THREE.Vector2(0.0275, 0.175),
+        new THREE.Vector2(0.0, 0.175),
+      ],
+      32
+    );
+
+    for (const cfg of rearHubConfigs) {
+      const slasherBaseDir: [number, number, number] = [cfg.sideSign * 2.35, -0.08, -0.35];
+      const slasherStage1Dir: [number, number, number] = [cfg.sideSign * 2.55, -0.08, -0.35];
+      const slasherStage2Dir: [number, number, number] = [cfg.sideSign * 2.75, -0.08, -0.35];
+      const slasherHeadDir: [number, number, number] = [cfg.sideSign * 2.95, -0.08, -0.35];
+      const rootGroup = new THREE.Group();
+      rootGroup.position.copy(cfg.pivotPos);
+      root.add(rootGroup);
+
+      // Spin group rotates around the world X axle axis (outward is +X on Left, -X on Right)
+      const spinGroup = new THREE.Group();
+      rootGroup.add(spinGroup);
+
+      // Axial group orienting local +Y outward along the wheel axle (+X for Left, -X for Right) for cylindrical lathe parts
+      const axleAligned = new THREE.Group();
+      axleAligned.rotation.z = cfg.sideSign > 0 ? -Math.PI / 2 : Math.PI / 2;
+      spinGroup.add(axleAligned);
+
+      // 1. Stationary/Hub-Seated Machined Splined Axle Collar (stays attached to the wheel hub face when the spinner separates)
+      const hubBoreSeal = new THREE.Mesh(
+        new THREE.TorusGeometry(0.0225, 0.0022, 12, 28),
         gunmetalMat
       );
-      wiper.position.y = yGroove;
-      stage1Sleeve.add(wiper);
-      stage1Wipers.push(wiper);
-    }
+      hubBoreSeal.rotation.x = Math.PI / 2;
+      hubBoreSeal.position.y = -0.001;
+      axleAligned.add(hubBoreSeal);
 
-    // 3. Stage-2 Telescoping Inner Shaft (dark-nitride guide journal + polished chrome shaft terminating at the back of the original knock-off spinner)
-    const stage2Shaft = new THREE.Group();
-    stage2Shaft.visible = false;
-    axleAligned.add(stage2Shaft);
+      const hubCollar = register(
+        new THREE.Mesh(hubSeatGeo, chromeMat),
+        `Rear ${cfg.side} Wheel Hub Axle Seat`,
+        'CNC-Machined Chrome Splined Hub',
+        'Precision-machined center-lock wheel hub collar and internal axle bore from which the telescoping tyre-slasher shaft emerges.',
+        slasherBaseDir,
+        [hubBoreSeal]
+      );
+      axleAligned.add(hubCollar);
 
-    const nitrideJournal = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.0182, 0.0186, 0.052, 28),
-      gunmetalMat
-    );
-    nitrideJournal.position.y = 0.025;
-    stage2Shaft.add(nitrideJournal);
+      // 2. Stage-1 Fluted Telescoping Outer Sleeve (emerges from inside the wheel hub bore when activated)
+      const stage1Sleeve = new THREE.Group();
+      stage1Sleeve.visible = false;
+      axleAligned.add(stage1Sleeve);
 
-    // Dark machined backing plate sealing the rear face of the separated knock-off spinner
-    const spinnerBackingPlate = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.0275, 0.0235, 0.006, 28),
-      gunmetalMat
-    );
-    spinnerBackingPlate.position.y = 0.173;
-    stage2Shaft.add(spinnerBackingPlate);
+      const stage1Wipers: THREE.Mesh[] = [];
+      const flutedSleeveMesh = register(
+        new THREE.Mesh(stage1LatheGeo, chromeMat),
+        `Rear ${cfg.side} Tyre Slasher Stage-1 Fluted Sleeve`,
+        'Turned & Grooved High-Tensile Steel',
+        'First-stage telescoping fluted steel sleeve emerging from the center of the rear wire-wheel hub.',
+        slasherStage1Dir,
+        stage1Wipers
+      );
+      stage1Sleeve.add(flutedSleeveMesh);
 
-    const chromeExtensionShaft = register(
-      new THREE.Mesh(stage2ChromeGeo, chromeMat),
-      `Rear ${cfg.side} Tyre Slasher Telescoping Axle Shaft`,
-      'Mirror-Polished Hardened Chrome Steel',
-      'Second-stage telescoping drive shaft carrying the wheel’s 3-eared knock-off spinner outward to shred an adjacent car’s tires.',
-      slasherStage2Dir,
-      [nitrideJournal, spinnerBackingPlate]
-    );
-    stage2Shaft.add(chromeExtensionShaft);
-
-    // 4. Original 3-Eared Knock-Off Wheel Spinner (extracted live from the rear wheel GLB mesh!)
-    // Sitting at (0,0,0) in spinGroup when stowed (100% identical to factory wheel hub),
-    // and translating outward along local X (cfg.sideSign * dist) at the tip of the telescoping shaft when activated!
-    const spinnerHeadGroup = new THREE.Group();
-    spinGroup.add(spinnerHeadGroup);
-
-    if (cfg.extractedMeshes.length > 0) {
-      for (const sm of cfg.extractedMeshes) {
-        register(
-          sm,
-          `Rear ${cfg.side} 3-Eared Knock-Off Tyre Slasher Spinner`,
-          'Original Borrani 3-Eared Chrome Knock-Off',
-          'The wheel’s actual 3-eared center-lock knock-off spinner: separates outward from the wheel hub on the telescoping axle shaft and spins at wheel speed.',
-          slasherHeadDir
+      // Dark gunmetal oil-seal wiper rings seated in the turned grooves
+      for (let g = 0; g < 4; g++) {
+        const yGroove = 0.0185 + g * 0.026;
+        const wiper = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.0204, 0.0204, 0.0045, 24),
+          gunmetalMat
         );
-        spinnerHeadGroup.add(sm);
+        wiper.position.y = yGroove;
+        stage1Sleeve.add(wiper);
+        stage1Wipers.push(wiper);
       }
-    }
 
-    tyreSlasherUnits.push({
-      sideSign: cfg.sideSign,
-      rootGroup,
-      spinGroup,
-      stage1Sleeve,
-      stage2Shaft,
-      spinnerHeadGroup,
-    });
-  }
+      // 3. Stage-2 Telescoping Inner Shaft (dark-nitride guide journal + polished chrome shaft terminating at the back of the original knock-off spinner)
+      const stage2Shaft = new THREE.Group();
+      stage2Shaft.visible = false;
+      axleAligned.add(stage2Shaft);
 
-  return {
-    root,
-    frontPlateDrum: frontPlate.drum,
-    rearPlateDrum: rearPlate.drum,
-    frontRams,
-    rearRams,
-    tyreSlasherUnits,
-    tyreSlasherExtend: 0,
-    tyreSlasherSpin: 0,
-    bulletShieldGroup,
-    roofHatchGroup,
-    roofHatchBasePos,
-    outerBevelMesh,
-    panelSkirtMesh,
-    roofSealMesh,
-    innerFlangeMesh,
-    passengerSeatGroup,
-    passengerSeatBasePos,
-    ejectAirPoints,
-    ejectAirParticles,
-    leftOilLampPivot,
-    leftOilNozzle,
-    leftOilArms,
-    rightCaltropPivot,
-    subParts,
-    plateAngle: 0,
-    ramFrontExtend: 0,
-    ramRearExtend: 0,
-    shieldExtend: 0,
-    hatchActivePrev: false,
-    hatchTimer: 0,
-    hatchOpen: 0,
-    seatEjectProgress: 0,
-    seatPhase: 'stowed',
-    seatPos: passengerSeatBasePos.clone(),
-    seatVel: new THREE.Vector3(),
-    seatRot: new THREE.Euler(),
-    seatAngVel: new THREE.Vector3(),
-    seatBounces: 0,
-    roofPos: roofHatchBasePos.clone(),
-    roofVel: new THREE.Vector3(),
-    roofRot: new THREE.Euler(),
-    roofAngVel: new THREE.Vector3(),
-    roofBounces: 0,
-    roofSettled: false,
-    oilLidOpen: 0,
-    caltropLidOpen: 0,
-    smokePoints,
-    smokeParticles,
-    oilBlobInstanced,
-    oilBlobMat,
-    oilFilamentMesh,
-    oilFilamentMat,
-    oilDroplets,
-    oilMetaballs,
-    oilPuddleMat,
-    oilImpact,
-    oilSpawnAccum: 0,
-    caltropInstanced,
-    caltrops,
-    time: 0,
-  };
-}
-
-const _dummyObj = new THREE.Object3D();
-const _lookTarget = new THREE.Vector3();
-
-/**
- * Smoothly updates all exterior Q-Branch mechanical assemblies, custom GLSL smoke particles,
- * arcing oil droplets, and the iridescent spreading ground oil slick.
- */
-export function updateQBranchGadgetsRig(
-  rig: QBranchGadgetsRig,
-  state: QBranchGadgetStates,
-  dt: number
-): void {
-  const safeDt = Math.min(dt, 0.05);
-  rig.time += safeDt;
-
-  // 1. Revolving 3-Way Number Plates
-  const targetPlateAngle = state.plateIndex * ((Math.PI * 2) / 3);
-  let diff = targetPlateAngle - rig.plateAngle;
-  while (diff < -Math.PI) diff += Math.PI * 2;
-  while (diff > Math.PI) diff -= Math.PI * 2;
-  rig.plateAngle += diff * Math.min(1, safeDt * 9);
-  rig.frontPlateDrum.rotation.x = rig.plateAngle;
-  rig.rearPlateDrum.rotation.x = rig.plateAngle;
-
-  // 2. Front & Rear Hydraulic Battering Rams
-  rig.ramFrontExtend += ((state.frontRam ? 1 : 0) - rig.ramFrontExtend) * Math.min(1, safeDt * 7);
-  rig.ramRearExtend += ((state.rearRam ? 1 : 0) - rig.ramRearExtend) * Math.min(1, safeDt * 7);
-  for (const r of rig.frontRams) r.position.z = rig.ramFrontExtend * 0.26;
-  for (const r of rig.rearRams) r.position.z = rig.ramRearExtend * 0.26;
-
-  // 2B. Rear Wheel Telescoping Roman-Chariot Tyre Slashers:
-  // The wheel's single original 3-eared knock-off spinner separates from the wheel hub on the telescoping axle shaft and spins!
-  const targetSlasher = state.tyreSlashers ? 1 : 0;
-  rig.tyreSlasherExtend += (targetSlasher - rig.tyreSlasherExtend) * Math.min(1, safeDt * 6.5);
-  if (state.tyreSlashers || rig.tyreSlasherExtend > 0.002) {
-    const spinSpeed = THREE.MathUtils.lerp(0, 26.0, rig.tyreSlasherExtend);
-    rig.tyreSlasherSpin += spinSpeed * safeDt;
-  } else {
-    rig.tyreSlasherSpin = 0;
-  }
-  for (const unit of rig.tyreSlasherUnits) {
-    const ext = rig.tyreSlasherExtend;
-    const isExtended = ext > 0.004;
-    unit.stage1Sleeve.visible = isExtended;
-    unit.stage2Shaft.visible = isExtended;
-
-    // Stage 1 fluted sleeve slides out up to 0.115m; Stage 2 inner chrome shaft slides out from Stage 1 up to 0.285m total extension
-    const s1 = THREE.MathUtils.clamp(ext / 0.50, 0, 1);
-    const s2 = THREE.MathUtils.clamp((ext - 0.20) / 0.80, 0, 1);
-
-    const stage1Tip = s1 * 0.115;
-    const totalOutwardDist = stage1Tip + s2 * 0.170; // 0.285m full extension
-
-    // Position Stage-1 sleeve and Stage-2 shaft so they telescope out from the wheel hub bore (y <= 0)
-    // and their outer tip always meets the back of the separated knock-off spinner at y = totalOutwardDist!
-    unit.stage1Sleeve.position.y = stage1Tip - 0.130;
-    unit.stage2Shaft.position.y = totalOutwardDist - 0.175;
-
-    // Move the wheel's original 3-eared knock-off spinner outward along the axle (local X) by totalOutwardDist
-    unit.spinnerHeadGroup.position.x = unit.sideSign * totalOutwardDist;
-
-    // Spin the entire telescoping shaft & knock-off spinner around the wheel axle (local X)
-    unit.spinGroup.rotation.x = -rig.tyreSlasherSpin;
-  }
-
-  // 3. Bullet-Resistant Rear Shield (rises vertically from -0.326m stowed to 0m deployed)
-  rig.shieldExtend += ((state.bulletShield ? 1 : 0) - rig.shieldExtend) * Math.min(1, safeDt * 5.5);
-  rig.bulletShieldGroup.position.y = -0.326 + rig.shieldExtend * 0.326;
-
-  // 4. Two-Stage Jet-Cockpit Compressed-Air Ejection Sequence
-  // Triggered ONLY when Ejector Switch is armed AND Red Gear-Knob Button is pressed (state.seatEjected)
-  // Stage 1 (0.00s ->): Pneumatic bolts shear and blast the flush roof panel upward & rearward to the tarmac
-  // Stage 2 (0.07s -> 0.19s): Seat accelerates up the vertical guide rails through the roof opening with compressed-air burst
-  // Stage 3 (0.19s ->): Free ballistic flight under gravity (g = 9.81 m/s²), clearing the car and impacting/bouncing/skidding on the ground
-  const triggerEjectBurst = state.seatEjected && !rig.hatchActivePrev;
-  if (triggerEjectBurst) {
-    rig.hatchTimer = 0;
-    rig.seatPhase = 'rails';
-    rig.seatPos.copy(rig.passengerSeatBasePos);
-    rig.seatVel.set(0, 0, 0);
-    rig.seatRot.set(0, 0, 0);
-    rig.seatAngVel.set(0, 0, 0);
-    rig.seatBounces = 0;
-    rig.roofPos.copy(rig.roofHatchBasePos);
-    rig.roofVel.set(0.75, 5.8, -3.2);
-    rig.roofRot.set(0, 0, 0);
-    rig.roofAngVel.set(-4.8, 1.2, -2.5);
-    rig.roofBounces = 0;
-    rig.roofSettled = false;
-  }
-  rig.hatchActivePrev = state.seatEjected;
-
-  let airBurstBudget = 0;
-  if (state.seatEjected) {
-    rig.hatchTimer += safeDt;
-    const tPanel = THREE.MathUtils.clamp(rig.hatchTimer / 0.25, 0, 1);
-    rig.hatchOpen = tPanel;
-    const showCutoutTrim = tPanel > 0.015;
-    rig.outerBevelMesh.visible = showCutoutTrim;
-    rig.panelSkirtMesh.visible = showCutoutTrim;
-    rig.roofSealMesh.visible = showCutoutTrim;
-    rig.innerFlangeMesh.visible = showCutoutTrim;
-
-    // Stage 1: Ballistic roof panel flight & ground impact
-    if (!rig.roofSettled) {
-      if (rig.roofPos.y > 0.016 || rig.roofVel.y > 0) {
-        rig.roofVel.y -= 9.81 * safeDt;
-        rig.roofPos.addScaledVector(rig.roofVel, safeDt);
-        rig.roofRot.x += rig.roofAngVel.x * safeDt;
-        rig.roofRot.y += rig.roofAngVel.y * safeDt;
-        rig.roofRot.z += rig.roofAngVel.z * safeDt;
-
-        if (rig.roofPos.y <= 0.015) {
-          rig.roofPos.y = 0.015;
-          rig.roofBounces++;
-          if (Math.abs(rig.roofVel.y) > 0.7 && rig.roofBounces <= 2) {
-            rig.roofVel.y = Math.abs(rig.roofVel.y) * 0.28;
-            rig.roofVel.x *= 0.55;
-            rig.roofVel.z *= 0.55;
-            rig.roofAngVel.multiplyScalar(0.42);
-          } else {
-            rig.roofVel.y = 0;
-          }
-        }
-      } else {
-        rig.roofPos.y = 0.035;
-        const skid = Math.exp(-6.0 * safeDt);
-        rig.roofVel.x *= skid;
-        rig.roofVel.z *= skid;
-        rig.roofPos.x += rig.roofVel.x * safeDt;
-        rig.roofPos.z += rig.roofVel.z * safeDt;
-        const flatX = Math.round(rig.roofRot.x / Math.PI) * Math.PI;
-        rig.roofRot.x += (flatX - rig.roofRot.x) * Math.min(1, safeDt * 12);
-        rig.roofRot.z += (0 - rig.roofRot.z) * Math.min(1, safeDt * 12);
-        if (rig.roofVel.x * rig.roofVel.x + rig.roofVel.z * rig.roofVel.z < 0.002) {
-          rig.roofSettled = true;
-        }
-      }
-    }
-    rig.roofHatchGroup.visible = true;
-    rig.roofHatchGroup.position.copy(rig.roofPos);
-    rig.roofHatchGroup.rotation.copy(rig.roofRot);
-
-    // Stage 2 & 3: Seat rail launch -> free ballistic flight -> tarmac impact & bounce
-    if (rig.seatPhase === 'rails') {
-      const tRailRaw = THREE.MathUtils.clamp((rig.hatchTimer - 0.07) / 0.12, 0, 1);
-      const railEase = tRailRaw * tRailRaw * (2 - tRailRaw);
-      rig.seatEjectProgress = railEase;
-      rig.seatPos.set(
-        rig.passengerSeatBasePos.x - 0.02 * railEase,
-        rig.passengerSeatBasePos.y + 1.05 * railEase,
-        rig.passengerSeatBasePos.z - 0.18 * railEase
+      const nitrideJournal = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.0182, 0.0186, 0.052, 28),
+        gunmetalMat
       );
-      rig.seatRot.set(-0.14 * railEase, 0, 0);
-      if (rig.hatchTimer >= 0.19) {
-        rig.seatPhase = 'airborne';
-        rig.seatVel.set(1.95, 7.2, -1.35);
-        rig.seatAngVel.set(-2.4, 0.85, -1.75);
-      }
-    } else if (rig.seatPhase === 'airborne') {
-      rig.seatEjectProgress = 1;
-      rig.seatVel.y -= 9.81 * safeDt;
-      rig.seatPos.addScaledVector(rig.seatVel, safeDt);
-      rig.seatRot.x += rig.seatAngVel.x * safeDt;
-      rig.seatRot.y += rig.seatAngVel.y * safeDt;
-      rig.seatRot.z += rig.seatAngVel.z * safeDt;
+      nitrideJournal.position.y = 0.025;
+      stage2Shaft.add(nitrideJournal);
 
-      const seatGroundY = 0.25;
-      if (rig.seatPos.y <= seatGroundY) {
-        rig.seatPos.y = seatGroundY;
-        rig.seatBounces++;
-        if (Math.abs(rig.seatVel.y) > 0.75 && rig.seatBounces <= 3) {
-          const restitution = Math.max(0.16, 0.28 - rig.seatBounces * 0.04);
-          rig.seatVel.y = Math.abs(rig.seatVel.y) * restitution;
-          rig.seatVel.x *= 0.56;
-          rig.seatVel.z *= 0.56;
-          rig.seatAngVel.multiplyScalar(0.45);
-        } else {
-          rig.seatVel.y = 0;
-          rig.seatPhase = 'skid';
-        }
-      }
-    } else if (rig.seatPhase === 'skid') {
-      rig.seatPos.y = 0.25;
-      const skid = Math.exp(-5.5 * safeDt);
-      rig.seatVel.x *= skid;
-      rig.seatVel.z *= skid;
-      rig.seatPos.x += rig.seatVel.x * safeDt;
-      rig.seatPos.z += rig.seatVel.z * safeDt;
-      const settleLerp = Math.min(1, safeDt * 10);
-      const targetRestX = Math.round(rig.seatRot.x / (Math.PI * 0.5)) * (Math.PI * 0.5);
-      rig.seatRot.x += (targetRestX - rig.seatRot.x) * settleLerp;
-      rig.seatRot.z += (0 - rig.seatRot.z) * settleLerp;
-      if (rig.seatVel.x * rig.seatVel.x + rig.seatVel.z * rig.seatVel.z < 0.002) {
-        rig.seatPhase = 'settled';
-      }
-    }
-
-    rig.passengerSeatGroup.position.copy(rig.seatPos);
-    rig.passengerSeatGroup.rotation.copy(rig.seatRot);
-
-    if (rig.hatchTimer >= 0.04 && rig.hatchTimer <= 0.20) {
-      airBurstBudget = 16; // Immediate high-pressure valve release flash right as launch begins
-    } else if (rig.hatchTimer > 0.20 && rig.hatchTimer <= 0.38) {
-      airBurstBudget = 7;  // Trailing pneumatic exhaust plume as pistons clear the floor cylinders
-    }
-  } else {
-    // Smoothly retract seat and reseat roof panel 100% flush & seamless when reset
-    rig.hatchTimer = 0;
-    rig.seatPhase = 'stowed';
-    const resetLerp = Math.min(1, safeDt * 7.5);
-    rig.hatchOpen += (0 - rig.hatchOpen) * resetLerp;
-    const showCutoutTrim = rig.hatchOpen > 0.015;
-    rig.outerBevelMesh.visible = showCutoutTrim;
-    rig.panelSkirtMesh.visible = showCutoutTrim;
-    rig.roofSealMesh.visible = showCutoutTrim;
-    rig.innerFlangeMesh.visible = showCutoutTrim;
-    rig.seatEjectProgress += (0 - rig.seatEjectProgress) * resetLerp;
-
-    rig.roofPos.lerp(rig.roofHatchBasePos, resetLerp);
-    rig.roofRot.x += (0 - rig.roofRot.x) * resetLerp;
-    rig.roofRot.y += (0 - rig.roofRot.y) * resetLerp;
-    rig.roofRot.z += (0 - rig.roofRot.z) * resetLerp;
-    rig.roofHatchGroup.visible = true;
-    rig.roofHatchGroup.position.copy(rig.roofPos);
-    rig.roofHatchGroup.rotation.copy(rig.roofRot);
-
-    rig.seatPos.lerp(rig.passengerSeatBasePos, resetLerp);
-    rig.seatRot.x += (0 - rig.seatRot.x) * resetLerp;
-    rig.seatRot.y += (0 - rig.seatRot.y) * resetLerp;
-    rig.seatRot.z += (0 - rig.seatRot.z) * resetLerp;
-    rig.passengerSeatGroup.position.copy(rig.seatPos);
-    rig.passengerSeatGroup.rotation.copy(rig.seatRot);
-  }
-
-  // Update compressed-air vapour burst particles from the twin floor cylinders
-  // Physically constrained by:
-  //  1) The rising leather seat cushion underside (deflects around the cushion perimeter, never passes through the seat)
-  //  2) The solid enclosed passenger cabin walls (left door interior card + closed window glass at x <= 0.455m,
-  //     center transmission tunnel at x >= 0.075m, front footwell bulkhead, rear bench, and roof surround)
-  // so pneumatic vapour can ONLY escape upward through the open roof hatch (x ∈ [0.04, 0.49], z ∈ [-0.56, 0.18])!
-  const airPosAttr = rig.ejectAirPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
-  const airAgeAttr = rig.ejectAirPoints.geometry.getAttribute('aAge') as THREE.BufferAttribute;
-  const airSizeAttr = rig.ejectAirPoints.geometry.getAttribute('aSize') as THREE.BufferAttribute;
-  const airSeedAttr = rig.ejectAirPoints.geometry.getAttribute('aSeed') as THREE.BufferAttribute;
-  const airRotAttr = rig.ejectAirPoints.geometry.getAttribute('aRot') as THREE.BufferAttribute;
-  const seatPos = rig.passengerSeatGroup.position;
-  // Bottom surface of the leather bucket seat cushion is ~0.18m below passengerSeatGroup origin; allow a 4cm buffer
-  const seatUndersideY = seatPos.y - 0.21;
-  const seatHalfW = 0.24;
-  const seatHalfL = 0.26;
-  let airDirty = false;
-  for (let i = 0; i < rig.ejectAirParticles.length; i++) {
-    const ap = rig.ejectAirParticles[i];
-    if (!ap.active && airBurstBudget > 0) {
-      airBurstBudget--;
-      ap.active = true;
-      ap.age = 0;
-      ap.life = 0.26 + Math.random() * 0.22;
-      const sideX = i % 2 === 0 ? -0.10 : 0.10;
-      const cylX = rig.passengerSeatBasePos.x + sideX;
-      const cylZ = rig.passengerSeatBasePos.z - 0.04;
-      // Spawn tightly at the twin floor cylinder collars (y = 0.41m), strictly below the rising seat cushion
-      const spawnY = Math.min(0.41 + Math.random() * 0.025, Math.max(0.37, seatUndersideY - 0.015));
-      ap.pos.set(
-        cylX + (Math.random() - 0.5) * 0.016,
-        spawnY,
-        cylZ + (Math.random() - 0.5) * 0.016
+      // Dark machined backing plate sealing the rear face of the separated knock-off spinner
+      const spinnerBackingPlate = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.0275, 0.0235, 0.006, 28),
+        gunmetalMat
       );
-      // High-velocity vertical pneumatic jet directed straight up the piston axis toward the open roof hatch
-      // (zero artificial outward X blast toward the solid door!)
-      ap.vel.set(
-        (Math.random() - 0.5) * 0.32,
-        2.65 + Math.random() * 1.85,
-        -0.38 + (Math.random() - 0.5) * 0.35
+      spinnerBackingPlate.position.y = 0.173;
+      stage2Shaft.add(spinnerBackingPlate);
+
+      const chromeExtensionShaft = register(
+        new THREE.Mesh(stage2ChromeGeo, chromeMat),
+        `Rear ${cfg.side} Tyre Slasher Telescoping Axle Shaft`,
+        'Mirror-Polished Hardened Chrome Steel',
+        'Second-stage telescoping drive shaft carrying the wheel’s 3-eared knock-off spinner outward to shred an adjacent car’s tires.',
+        slasherStage2Dir,
+        [nitrideJournal, spinnerBackingPlate]
       );
-      ap.baseSize = 0.068 + Math.random() * 0.052;
-      ap.seed = Math.random() * 100;
-      ap.rot = Math.random() * Math.PI * 2;
-    }
-    if (ap.active) {
-      airDirty = true;
-      ap.age += safeDt;
-      const t = ap.age / ap.life;
-      if (t >= 1) {
-        ap.active = false;
-        airPosAttr.setXYZ(i, 0, -10, 0);
-        airAgeAttr.setX(i, 1);
-      } else {
-        // Pneumatic air drag + upward chimney draft through the open roof hatch
-        ap.vel.multiplyScalar(Math.pow(0.22, safeDt));
-        ap.vel.y += 0.85 * safeDt;
-        ap.rot += (i % 2 === 0 ? 2.1 : -2.1) * safeDt;
-        ap.pos.addScaledVector(ap.vel, safeDt);
+      stage2Shaft.add(chromeExtensionShaft);
 
-        // 1. Physical collision & deflection against the rising seat cushion underside
-        const dxSeat = ap.pos.x - seatPos.x;
-        const dzSeat = ap.pos.z - (seatPos.z + 0.01);
-        if (
-          Math.abs(dxSeat) < seatHalfW &&
-          Math.abs(dzSeat) < seatHalfL &&
-          ap.pos.y > seatUndersideY &&
-          ap.pos.y < seatPos.y + 0.30
-        ) {
-          ap.pos.y = seatUndersideY;
-          const upSpeed = Math.max(0, ap.vel.y);
-          ap.vel.y = Math.min(ap.vel.y, 0.35);
-          // Deflect predominantly fore/aft and inboard (away from the close left door panel) so vapour vents up behind/around the seat
-          const pushX = dxSeat >= 0 ? Math.min(0.28, dxSeat * 1.4) : -0.55;
-          const pushZ = dzSeat >= 0 ? 0.55 : -0.65;
-          ap.vel.x += pushX * (upSpeed * 0.55 + 0.25);
-          ap.vel.z += pushZ * (upSpeed * 0.65 + 0.30);
-        }
+      // 4. Original 3-Eared Knock-Off Wheel Spinner (extracted live from the rear wheel GLB mesh!)
+      // Sitting at (0,0,0) in spinGroup when stowed (100% identical to factory wheel hub),
+      // and translating outward along local X (cfg.sideSign * dist) at the tip of the telescoping shaft when activated!
+      const spinnerHeadGroup = new THREE.Group();
+      spinGroup.add(spinnerHeadGroup);
 
-        // 2. Solid Cabin Enclosure Collisions (Left Door Panel + Closed Window Glass, Center Tunnel, Footwell & Rear Bulkhead)
-        // Below the roof hatch opening (y < 1.32m), the passenger cabin is a sealed solid enclosure
-        if (ap.pos.y < 1.34) {
-          // Left passenger door inner leather card (x = 0.601m) & closed door window glass (x = 0.562m):
-          // Account for sprite world radius (~0.09m) by clamping strictly at x <= 0.455m and redirecting flow upward!
-          const maxCabinX = ap.pos.y < 0.88 ? 0.465 : 0.450;
-          if (ap.pos.x > maxCabinX) {
-            ap.pos.x = maxCabinX;
-            const hitSpeedX = Math.max(0, ap.vel.x);
-            ap.vel.x = -hitSpeedX * 0.25;
-            ap.vel.y += hitSpeedX * 0.65; // Wall boundary layer redirects pneumatic jet upward toward the open roof hatch
-          }
-          // Center transmission tunnel & armrest console (x >= 0.080m)
-          if (ap.pos.x < 0.080) {
-            ap.pos.x = 0.080;
-            if (ap.vel.x < 0) ap.vel.x = -ap.vel.x * 0.25;
-          }
-          // Front dashboard / footwell bulkhead (z <= 0.16m) and rear seat bulkhead (z >= -0.52m)
-          if (ap.pos.z > 0.16) {
-            ap.pos.z = 0.16;
-            if (ap.vel.z > 0) ap.vel.z = -ap.vel.z * 0.25;
-          } else if (ap.pos.z < -0.52) {
-            ap.pos.z = -0.52;
-            if (ap.vel.z < 0) ap.vel.z = -ap.vel.z * 0.25;
-          }
-        }
-
-        // 3. Floor pan boundary (y >= 0.35m)
-        if (ap.pos.y < 0.35) {
-          ap.pos.y = 0.35;
-          if (ap.vel.y < 0) ap.vel.y = Math.abs(ap.vel.y) * 0.25;
-        }
-
-        airPosAttr.setXYZ(i, ap.pos.x, ap.pos.y, ap.pos.z);
-        airAgeAttr.setX(i, t);
-        airSizeAttr.setX(i, ap.baseSize);
-        airSeedAttr.setX(i, ap.seed);
-        airRotAttr.setX(i, ap.rot);
-      }
-    }
-  }
-  if (airDirty) {
-    airPosAttr.needsUpdate = true;
-    airAgeAttr.needsUpdate = true;
-    airSizeAttr.needsUpdate = true;
-    airSeedAttr.needsUpdate = true;
-    airRotAttr.needsUpdate = true;
-  }
-
-  // 5A. Volumetric Smoke Screen Particle Simulation
-  const posAttr = rig.smokePoints.geometry.getAttribute('position') as THREE.BufferAttribute;
-  const ageAttr = rig.smokePoints.geometry.getAttribute('aAge') as THREE.BufferAttribute;
-  const sizeAttr = rig.smokePoints.geometry.getAttribute('aSize') as THREE.BufferAttribute;
-  const seedAttr = rig.smokePoints.geometry.getAttribute('aSeed') as THREE.BufferAttribute;
-  const rotAttr = rig.smokePoints.geometry.getAttribute('aRot') as THREE.BufferAttribute;
-
-  let smokeSpawnBudget = state.smokeScreen ? 8 : 0;
-  let smokeDirty = false;
-  for (let i = 0; i < rig.smokeParticles.length; i++) {
-    const p = rig.smokeParticles[i];
-    if (!p.active && smokeSpawnBudget > 0) {
-      smokeSpawnBudget--;
-      p.active = true;
-      p.age = 0;
-      p.life = 2.6 + Math.random() * 1.6;
-      const side = i % 2 === 0 ? -0.43 : 0.43;
-      p.pos.set(side + (Math.random() - 0.5) * 0.06, 0.295, -2.31);
-      p.vel.set(
-        (Math.random() - 0.5) * 0.65 + (side > 0 ? 0.16 : -0.16),
-        0.16 + Math.random() * 0.30,
-        -(2.6 + Math.random() * 1.6)
-      );
-      p.baseSize = 0.85 + Math.random() * 0.7;
-      p.seed = Math.random() * 100;
-      p.rot = Math.random() * Math.PI * 2;
-    }
-
-    if (p.active) {
-      smokeDirty = true;
-      p.age += safeDt;
-      const t = p.age / p.life;
-      if (t >= 1) {
-        p.active = false;
-        posAttr.setXYZ(i, 0, -10, 0);
-        ageAttr.setX(i, 1);
-      } else {
-        // Strong aerodynamic drag + ground-hugging turbulent vortex wake
-        p.vel.z *= Math.pow(0.38, safeDt);
-        p.vel.x += Math.sin(rig.time * 2.8 + p.seed + p.pos.z * 1.4) * 0.75 * safeDt;
-        p.vel.y += (0.24 - p.vel.y) * 0.65 * safeDt;
-        p.pos.addScaledVector(p.vel, safeDt);
-        if (p.pos.y < 0.16) p.pos.y = 0.16;
-
-        posAttr.setXYZ(i, p.pos.x, p.pos.y, p.pos.z);
-        ageAttr.setX(i, t);
-        sizeAttr.setX(i, p.baseSize);
-        seedAttr.setX(i, p.seed);
-        rotAttr.setX(i, p.rot);
-      }
-    }
-  }
-  if (smokeDirty) {
-    posAttr.needsUpdate = true;
-    ageAttr.needsUpdate = true;
-    sizeAttr.needsUpdate = true;
-    seedAttr.needsUpdate = true;
-    rotAttr.needsUpdate = true;
-  }
-
-  // 5B. Left Taillight Hinge & Nozzle-Anchored Viscous Filament -> Deformed Droplets -> Metaball Puddle
-  rig.oilLidOpen += ((state.oilSlick ? 1 : 0) - rig.oilLidOpen) * Math.min(1, safeDt * 7.5);
-  rig.leftOilLampPivot.rotation.x = rig.oilLidOpen * 1.32; // Lifts top amber lamp ~75° upward
-  rig.leftOilNozzle.position.z = -2.165 - rig.oilLidOpen * 0.065;
-  for (const arm of rig.leftOilArms) {
-    arm.visible = rig.oilLidOpen > 0.08;
-    arm.scale.z = Math.max(0.05, rig.oilLidOpen);
-  }
-
-  const nozzleTipZ = rig.leftOilNozzle.position.z - 0.036;
-  const isPouring = state.oilSlick && rig.oilLidOpen > 0.65;
-  // Smooth, heavy high-viscosity pump pressure wave (continuous cohesive flow, never chopped up)
-  const pumpWave = 0.5 + 0.5 * Math.sin(rig.time * 4.2) + 0.25 * Math.sin(rig.time * 9.6);
-
-  rig.oilBlobMat.uniforms.uTime.value = rig.time;
-  rig.oilFilamentMesh.position.z = nozzleTipZ + 0.008;
-  rig.oilFilamentMat.uniforms.uTime.value = rig.time;
-  rig.oilFilamentMat.uniforms.uActive.value +=
-    ((isPouring ? 1 : 0) - rig.oilFilamentMat.uniforms.uActive.value) * Math.min(1, safeDt * 9);
-  rig.oilFilamentMat.uniforms.uLength.value = 0.78 + 0.20 * Math.sin(rig.time * 4.8);
-
-  if (isPouring) {
-    rig.oilSpawnAccum += safeDt;
-    const spawnInterval = 0.0075; // High-density overlapping emission (~133 packets/sec)
-    while (rig.oilSpawnAccum >= spawnInterval) {
-      rig.oilSpawnAccum -= spawnInterval;
-      const slot = rig.oilDroplets.find((d) => !d.active);
-      if (!slot) break;
-      slot.active = true;
-      slot.age = 0;
-      slot.life = 1.35;
-      // Coherent travelling pressure pulses produce thick globs connected by stretched viscous ligaments
-      const pulse = 0.5 + 0.5 * Math.sin(rig.time * 13.5);
-      slot.radius = 0.0062 + 0.0038 * pulse;
-      slot.elongation = 5.2 + 2.8 * (1.0 - pulse);
-      const swayX = Math.sin(rig.time * 5.2) * 0.0022;
-      const swayY = Math.cos(rig.time * 6.0) * 0.0018;
-      slot.pos.set(0.6325 + swayX, 0.770 + swayY, nozzleTipZ - 0.004);
-      const jetSpeed = 1.34 + 0.10 * pumpWave;
-      slot.vel.set(
-        Math.sin(rig.time * 4.6) * 0.032,
-        0.038 + Math.cos(rig.time * 5.4) * 0.015,
-        -jetSpeed
-      );
-    }
-  }
-
-  rig.oilImpact.z += safeDt;
-
-  let oilDirty = false;
-  for (let i = 0; i < rig.oilDroplets.length; i++) {
-    const d = rig.oilDroplets[i];
-    if (d.active) {
-      oilDirty = true;
-      d.age += safeDt;
-      d.vel.y -= 3.8 * safeDt;
-      d.pos.addScaledVector(d.vel, safeDt);
-      if (d.pos.y <= 0.005 || d.age >= d.life) {
-        if (d.pos.y <= 0.005) {
-          rig.oilImpact.set(d.pos.x, d.pos.z, 0);
-          let merged = false;
-          for (const mb of rig.oilMetaballs) {
-            if (mb.active && Math.hypot(mb.x - d.pos.x, mb.z - d.pos.z) < 0.16) {
-              mb.r = Math.min(0.32, Math.hypot(mb.r, d.radius * 1.55));
-              mb.vx += (d.vel.x * 0.06 + (Math.random() - 0.5) * 0.03);
-              mb.vz -= 0.018;
-              merged = true;
-              break;
-            }
-          }
-          if (!merged) {
-            const freeMb = rig.oilMetaballs.find((m) => !m.active);
-            if (freeMb) {
-              freeMb.active = true;
-              freeMb.x = d.pos.x;
-              freeMb.z = d.pos.z;
-              freeMb.vx = (Math.random() - 0.5) * 0.06;
-              freeMb.vz = -0.055 - Math.random() * 0.04;
-              freeMb.r = 0.065 + Math.random() * 0.025;
-            }
-          }
-        }
-        d.active = false;
-        _dummyObj.position.set(0, -10, 0);
-        _dummyObj.scale.setScalar(0.0001);
-      } else {
-        _dummyObj.position.copy(d.pos);
-        _lookTarget.copy(d.pos).add(d.vel);
-        _dummyObj.lookAt(_lookTarget);
-        // High-viscosity liquid columns stretch smoothly along their parabolic trajectory and swell near impact
-        const flightProgress = THREE.MathUtils.clamp(d.age / 0.65, 0, 1);
-        const rDynamic = d.radius * THREE.MathUtils.lerp(0.95, 1.18, flightProgress);
-        const lenDynamic = d.radius * d.elongation * THREE.MathUtils.lerp(1.15, 0.78, flightProgress);
-        _dummyObj.scale.set(rDynamic, rDynamic, lenDynamic);
-      }
-      _dummyObj.updateMatrix();
-      rig.oilBlobInstanced.setMatrixAt(i, _dummyObj.matrix);
-    }
-  }
-  if (oilDirty) {
-    rig.oilBlobInstanced.instanceMatrix.needsUpdate = true;
-  }
-
-  // Slowly creeping high-viscosity damped metaballs on the ground
-  const ballUniforms = rig.oilPuddleMat.uniforms.uBalls.value as THREE.Vector4[];
-  const damp = Math.exp(-4.2 * safeDt);
-  for (let i = 0; i < rig.oilMetaballs.length; i++) {
-    const mb = rig.oilMetaballs[i];
-    if (mb.active) {
-      mb.vx *= damp;
-      mb.vz *= damp;
-      mb.x += mb.vx * safeDt;
-      mb.z += mb.vz * safeDt;
-      if (!state.oilSlick) {
-        mb.r -= 0.045 * safeDt;
-        if (mb.r <= 0.002) {
-          mb.active = false;
-          mb.r = 0;
+      if (cfg.extractedMeshes.length > 0) {
+        for (const sm of cfg.extractedMeshes) {
+          register(
+            sm,
+            `Rear ${cfg.side} 3-Eared Knock-Off Tyre Slasher Spinner`,
+            'Original Borrani 3-Eared Chrome Knock-Off',
+            'The wheel’s actual 3-eared center-lock knock-off spinner: separates outward from the wheel hub on the telescoping axle shaft and spins at wheel speed.',
+            slasherHeadDir
+          );
+          spinnerHeadGroup.add(sm);
         }
       }
-      ballUniforms[i].set(mb.x, mb.z, mb.r, 0);
+
+      tyreSlasherUnits.push({
+        sideSign: cfg.sideSign,
+        rootGroup,
+        spinGroup,
+        stage1Sleeve,
+        stage2Shaft,
+        spinnerHeadGroup,
+      });
+    }
+
+    return {
+      root,
+      frontPlateDrum: frontPlate.drum,
+      rearPlateDrum: rearPlate.drum,
+      frontRams,
+      rearRams,
+      tyreSlasherUnits,
+      tyreSlasherExtend: 0,
+      tyreSlasherSpin: 0,
+      bulletShieldGroup,
+      roofHatchGroup,
+      roofHatchBasePos,
+      outerBevelMesh,
+      panelSkirtMesh,
+      roofSealMesh,
+      innerFlangeMesh,
+      passengerSeatGroup,
+      passengerSeatBasePos,
+      ejectAirPoints,
+      ejectAirParticles,
+      leftOilLampPivot,
+      leftOilNozzle,
+      leftOilArms,
+      rightCaltropPivot,
+      subParts,
+      plateAngle: 0,
+      ramFrontExtend: 0,
+      ramRearExtend: 0,
+      shieldExtend: 0,
+      hatchActivePrev: false,
+      hatchTimer: 0,
+      hatchOpen: 0,
+      seatEjectProgress: 0,
+      seatPhase: 'stowed',
+      seatPos: passengerSeatBasePos.clone(),
+      seatVel: new THREE.Vector3(),
+      seatRot: new THREE.Euler(),
+      seatAngVel: new THREE.Vector3(),
+      seatBounces: 0,
+      roofPos: roofHatchBasePos.clone(),
+      roofVel: new THREE.Vector3(),
+      roofRot: new THREE.Euler(),
+      roofAngVel: new THREE.Vector3(),
+      roofBounces: 0,
+      roofSettled: false,
+      oilLidOpen: 0,
+      caltropLidOpen: 0,
+      smokePoints,
+      smokeParticles,
+      smokeTipInnerX: exInnerX,
+      smokeTipOuterX: exOuterX,
+      smokeTipY: exPipeY,
+      smokeTipZ: exTipZ,
+      oilBlobInstanced,
+      oilBlobMat,
+      oilFilamentMesh,
+      oilFilamentMat,
+      oilDroplets,
+      oilMetaballs,
+      oilPuddleMat,
+      oilImpact,
+      oilSpawnAccum: 0,
+      caltropInstanced,
+      caltrops,
+      time: 0,
+    };
+  }
+
+  const _dummyObj = new THREE.Object3D();
+  const _lookTarget = new THREE.Vector3();
+
+  /**
+   * Smoothly updates all exterior Q-Branch mechanical assemblies, custom GLSL smoke particles,
+   * arcing oil droplets, and the iridescent spreading ground oil slick.
+   */
+  export function updateQBranchGadgetsRig(
+    rig: QBranchGadgetsRig,
+    state: QBranchGadgetStates,
+    dt: number
+  ): void {
+    const safeDt = Math.min(dt, 0.05);
+    rig.time += safeDt;
+
+    // 1. Revolving 3-Way Number Plates
+    const targetPlateAngle = state.plateIndex * ((Math.PI * 2) / 3);
+    let diff = targetPlateAngle - rig.plateAngle;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    rig.plateAngle += diff * Math.min(1, safeDt * 9);
+    rig.frontPlateDrum.rotation.x = rig.plateAngle;
+    rig.rearPlateDrum.rotation.x = rig.plateAngle;
+
+    // 2. Front & Rear Hydraulic Battering Rams
+    rig.ramFrontExtend += ((state.frontRam ? 1 : 0) - rig.ramFrontExtend) * Math.min(1, safeDt * 7);
+    rig.ramRearExtend += ((state.rearRam ? 1 : 0) - rig.ramRearExtend) * Math.min(1, safeDt * 7);
+    for (const r of rig.frontRams) r.position.z = rig.ramFrontExtend * 0.26;
+    for (const r of rig.rearRams) r.position.z = rig.ramRearExtend * 0.26;
+
+    // 2B. Rear Wheel Telescoping Roman-Chariot Tyre Slashers:
+    // The wheel's single original 3-eared knock-off spinner separates from the wheel hub on the telescoping axle shaft and spins!
+    const targetSlasher = state.tyreSlashers ? 1 : 0;
+    rig.tyreSlasherExtend += (targetSlasher - rig.tyreSlasherExtend) * Math.min(1, safeDt * 6.5);
+    if (state.tyreSlashers || rig.tyreSlasherExtend > 0.002) {
+      const spinSpeed = THREE.MathUtils.lerp(0, 26.0, rig.tyreSlasherExtend);
+      rig.tyreSlasherSpin += spinSpeed * safeDt;
     } else {
-      ballUniforms[i].set(0, -10, 0, 0);
+      rig.tyreSlasherSpin = 0;
     }
-  }
-  rig.oilPuddleMat.uniforms.uTime.value = rig.time;
+    for (const unit of rig.tyreSlasherUnits) {
+      const ext = rig.tyreSlasherExtend;
+      const isExtended = ext > 0.004;
+      unit.stage1Sleeve.visible = isExtended;
+      unit.stage2Shaft.visible = isExtended;
 
-  // 5C. Right Taillight Hinge & 4-Sided Steel Caltrop Dispenser
-  rig.caltropLidOpen += ((state.caltrops ? 1 : 0) - rig.caltropLidOpen) * Math.min(1, safeDt * 7.5);
-  rig.rightCaltropPivot.rotation.x = -rig.caltropLidOpen * 1.65; // Flips entire right cluster ~95° down
+      // Stage 1 fluted sleeve slides out up to 0.115m; Stage 2 inner chrome shaft slides out from Stage 1 up to 0.285m total extension
+      const s1 = THREE.MathUtils.clamp(ext / 0.50, 0, 1);
+      const s2 = THREE.MathUtils.clamp((ext - 0.20) / 0.80, 0, 1);
 
-  let caltropSpawnBudget = state.caltrops && rig.caltropLidOpen > 0.65 ? 2 : 0;
-  let caltropDirty = false;
-  for (let i = 0; i < rig.caltrops.length; i++) {
-    const c = rig.caltrops[i];
-    if (!c.active && caltropSpawnBudget > 0) {
-      caltropSpawnBudget--;
-      c.active = true;
-      c.settled = false;
-      c.bounces = 0;
-      c.age = 0;
-      c.life = 6.0 + Math.random() * 2.5;
-      // Alternate between the twin launch chutes (-0.646 outboard, -0.619 inboard) with divergent fan angles
-      const isInboardChute = i % 2 === 0;
-      const chuteX = isInboardChute ? -0.619 : -0.646;
-      c.pos.set(
-        chuteX + (Math.random() - 0.5) * 0.010,
-        0.675 + (Math.random() - 0.5) * 0.008,
-        -2.185
-      );
-      // Fan horizontally across the road lane behind the car (slight inboard bias toward car centerline + wide lateral cone)
-      const chuteBiasX = isInboardChute ? 0.36 : -0.22;
-      const fanSpreadX = (Math.random() - 0.44) * 1.65;
-      const launchSpeedZ = -(1.55 + Math.random() * 1.65);
-      c.vel.set(
-        chuteBiasX + fanSpreadX,
-        0.18 + Math.random() * 0.38,
-        launchSpeedZ
-      );
-      c.rot.set(
-        Math.random() * Math.PI * 2,
-        Math.random() * Math.PI * 2,
-        Math.random() * Math.PI * 2
-      );
-      c.angVel.set(
-        (Math.random() - 0.5) * 18,
-        (Math.random() - 0.5) * 18,
-        (Math.random() - 0.5) * 18
-      );
-      c.restRotY = Math.random() * Math.PI * 2;
+      const stage1Tip = s1 * 0.115;
+      const totalOutwardDist = stage1Tip + s2 * 0.170; // 0.285m full extension
+
+      // Position Stage-1 sleeve and Stage-2 shaft so they telescope out from the wheel hub bore (y <= 0)
+      // and their outer tip always meets the back of the separated knock-off spinner at y = totalOutwardDist!
+      unit.stage1Sleeve.position.y = stage1Tip - 0.130;
+      unit.stage2Shaft.position.y = totalOutwardDist - 0.175;
+
+      // Move the wheel's original 3-eared knock-off spinner outward along the axle (local X) by totalOutwardDist
+      unit.spinnerHeadGroup.position.x = unit.sideSign * totalOutwardDist;
+
+      // Spin the entire telescoping shaft & knock-off spinner around the wheel axle (local X)
+      unit.spinGroup.rotation.x = -rig.tyreSlasherSpin;
     }
 
-    if (c.active) {
-      caltropDirty = true;
-      c.age += safeDt;
-      if (c.age >= c.life && !state.caltrops) {
-        c.active = false;
-      } else if (!c.settled) {
-        if (c.pos.y > 0.030) {
-          // Ballistic flight + steel-on-tarmac bouncing
-          c.vel.y -= 7.4 * safeDt;
-          c.pos.addScaledVector(c.vel, safeDt);
-          c.rot.x += c.angVel.x * safeDt;
-          c.rot.y += c.angVel.y * safeDt;
-          c.rot.z += c.angVel.z * safeDt;
+    // 3. Bullet-Resistant Rear Shield (rises vertically from -0.326m stowed to 0m deployed)
+    rig.shieldExtend += ((state.bulletShield ? 1 : 0) - rig.shieldExtend) * Math.min(1, safeDt * 5.5);
+    rig.bulletShieldGroup.position.y = -0.326 + rig.shieldExtend * 0.326;
 
-          if (c.pos.y <= 0.009) {
-            c.pos.y = 0.009;
-            c.bounces++;
-            // Hardened 4-spike steel tetrahedron hitting asphalt: off-axis spike contact imparts realistic lateral ricochet
-            if (Math.abs(c.vel.y) > 0.32 && c.bounces <= 4) {
-              const restitution = THREE.MathUtils.clamp(0.44 - c.bounces * 0.07, 0.18, 0.44);
-              const impactEnergy = Math.min(1.2, Math.abs(c.vel.y));
-              c.vel.y = Math.abs(c.vel.y) * restitution;
-              // Spike tip deflection scatters velocity laterally while preserving forward/rearward momentum
-              c.vel.x = c.vel.x * 0.80 + (Math.random() - 0.47) * 0.58 * impactEnergy;
-              c.vel.z = c.vel.z * 0.78 + (Math.random() - 0.5) * 0.38 * impactEnergy;
-              c.angVel.set(
-                (Math.random() - 0.5) * 16 * restitution,
-                (Math.random() - 0.5) * 20 * restitution,
-                (Math.random() - 0.5) * 16 * restitution
-              );
+    // 4. Two-Stage Jet-Cockpit Compressed-Air Ejection Sequence
+    // Triggered ONLY when Ejector Switch is armed AND Red Gear-Knob Button is pressed (state.seatEjected)
+    // Stage 1 (0.00s ->): Pneumatic bolts shear and blast the flush roof panel upward & rearward to the tarmac
+    // Stage 2 (0.07s -> 0.19s): Seat accelerates up the vertical guide rails through the roof opening with compressed-air burst
+    // Stage 3 (0.19s ->): Free ballistic flight under gravity (g = 9.81 m/s²), clearing the car and impacting/bouncing/skidding on the ground
+    const triggerEjectBurst = state.seatEjected && !rig.hatchActivePrev;
+    if (triggerEjectBurst) {
+      rig.hatchTimer = 0;
+      rig.seatPhase = 'rails';
+      rig.seatPos.copy(rig.passengerSeatBasePos);
+      rig.seatVel.set(0, 0, 0);
+      rig.seatRot.set(0, 0, 0);
+      rig.seatAngVel.set(0, 0, 0);
+      rig.seatBounces = 0;
+      rig.roofPos.copy(rig.roofHatchBasePos);
+      rig.roofVel.set(0.75, 5.8, -3.2);
+      rig.roofRot.set(0, 0, 0);
+      rig.roofAngVel.set(-4.8, 1.2, -2.5);
+      rig.roofBounces = 0;
+      rig.roofSettled = false;
+    }
+    rig.hatchActivePrev = state.seatEjected;
+
+    let airBurstBudget = 0;
+    if (state.seatEjected) {
+      rig.hatchTimer += safeDt;
+      const tPanel = THREE.MathUtils.clamp(rig.hatchTimer / 0.25, 0, 1);
+      rig.hatchOpen = tPanel;
+      const showCutoutTrim = tPanel > 0.015;
+      rig.outerBevelMesh.visible = showCutoutTrim;
+      rig.panelSkirtMesh.visible = showCutoutTrim;
+      rig.roofSealMesh.visible = showCutoutTrim;
+      rig.innerFlangeMesh.visible = showCutoutTrim;
+
+      // Stage 1: Ballistic roof panel flight & ground impact
+      if (!rig.roofSettled) {
+        if (rig.roofPos.y > 0.016 || rig.roofVel.y > 0) {
+          rig.roofVel.y -= 9.81 * safeDt;
+          rig.roofPos.addScaledVector(rig.roofVel, safeDt);
+          rig.roofRot.x += rig.roofAngVel.x * safeDt;
+          rig.roofRot.y += rig.roofAngVel.y * safeDt;
+          rig.roofRot.z += rig.roofAngVel.z * safeDt;
+
+          if (rig.roofPos.y <= 0.015) {
+            rig.roofPos.y = 0.015;
+            rig.roofBounces++;
+            if (Math.abs(rig.roofVel.y) > 0.7 && rig.roofBounces <= 2) {
+              rig.roofVel.y = Math.abs(rig.roofVel.y) * 0.28;
+              rig.roofVel.x *= 0.55;
+              rig.roofVel.z *= 0.55;
+              rig.roofAngVel.multiplyScalar(0.42);
             } else {
-              // Transition to ground skitter / sliding phase before coming to rest
-              c.vel.y = 0;
-              c.restRotY = c.rot.y;
+              rig.roofVel.y = 0;
             }
           }
         } else {
-          // Ground skitter phase: caltrop slides and rocks to a stop on its 3 base spikes with 1 spike pointing straight up
-          c.pos.y = 0.009;
-          const slideFriction = Math.exp(-6.5 * safeDt);
-          c.vel.x *= slideFriction;
-          c.vel.z *= slideFriction;
-          c.pos.x += c.vel.x * safeDt;
-          c.pos.z += c.vel.z * safeDt;
-
-          const speedSq = c.vel.x * c.vel.x + c.vel.z * c.vel.z;
-          const settleLerp = Math.min(1, safeDt * 14);
-          c.rot.x += (0 - c.rot.x) * settleLerp;
-          c.rot.z += (0 - c.rot.z) * settleLerp;
-          c.restRotY += c.angVel.y * safeDt * 0.25;
-          c.angVel.y *= slideFriction;
-          c.rot.y = c.restRotY;
-
-          if (speedSq < 0.0012 && Math.abs(c.rot.x) < 0.02 && Math.abs(c.rot.z) < 0.02) {
-            c.rot.set(0, c.restRotY, 0);
-            c.settled = true;
+          rig.roofPos.y = 0.035;
+          const skid = Math.exp(-6.0 * safeDt);
+          rig.roofVel.x *= skid;
+          rig.roofVel.z *= skid;
+          rig.roofPos.x += rig.roofVel.x * safeDt;
+          rig.roofPos.z += rig.roofVel.z * safeDt;
+          const flatX = Math.round(rig.roofRot.x / Math.PI) * Math.PI;
+          rig.roofRot.x += (flatX - rig.roofRot.x) * Math.min(1, safeDt * 12);
+          rig.roofRot.z += (0 - rig.roofRot.z) * Math.min(1, safeDt * 12);
+          if (rig.roofVel.x * rig.roofVel.x + rig.roofVel.z * rig.roofVel.z < 0.002) {
+            rig.roofSettled = true;
           }
         }
       }
-      if (c.active) {
-        _dummyObj.position.copy(c.pos);
-        _dummyObj.rotation.copy(c.rot);
-        _dummyObj.scale.setScalar(1);
-      } else {
-        _dummyObj.position.set(0, -10, 0);
-        _dummyObj.scale.setScalar(0.001);
+      rig.roofHatchGroup.visible = true;
+      rig.roofHatchGroup.position.copy(rig.roofPos);
+      rig.roofHatchGroup.rotation.copy(rig.roofRot);
+
+      // Stage 2 & 3: Seat rail launch -> free ballistic flight -> tarmac impact & bounce
+      if (rig.seatPhase === 'rails') {
+        const tRailRaw = THREE.MathUtils.clamp((rig.hatchTimer - 0.07) / 0.12, 0, 1);
+        const railEase = tRailRaw * tRailRaw * (2 - tRailRaw);
+        rig.seatEjectProgress = railEase;
+        rig.seatPos.set(
+          rig.passengerSeatBasePos.x - 0.02 * railEase,
+          rig.passengerSeatBasePos.y + 1.05 * railEase,
+          rig.passengerSeatBasePos.z - 0.18 * railEase
+        );
+        rig.seatRot.set(-0.14 * railEase, 0, 0);
+        if (rig.hatchTimer >= 0.19) {
+          rig.seatPhase = 'airborne';
+          rig.seatVel.set(1.95, 7.2, -1.35);
+          rig.seatAngVel.set(-2.4, 0.85, -1.75);
+        }
+      } else if (rig.seatPhase === 'airborne') {
+        rig.seatEjectProgress = 1;
+        rig.seatVel.y -= 9.81 * safeDt;
+        rig.seatPos.addScaledVector(rig.seatVel, safeDt);
+        rig.seatRot.x += rig.seatAngVel.x * safeDt;
+        rig.seatRot.y += rig.seatAngVel.y * safeDt;
+        rig.seatRot.z += rig.seatAngVel.z * safeDt;
+
+        const seatGroundY = 0.25;
+        if (rig.seatPos.y <= seatGroundY) {
+          rig.seatPos.y = seatGroundY;
+          rig.seatBounces++;
+          if (Math.abs(rig.seatVel.y) > 0.75 && rig.seatBounces <= 3) {
+            const restitution = Math.max(0.16, 0.28 - rig.seatBounces * 0.04);
+            rig.seatVel.y = Math.abs(rig.seatVel.y) * restitution;
+            rig.seatVel.x *= 0.56;
+            rig.seatVel.z *= 0.56;
+            rig.seatAngVel.multiplyScalar(0.45);
+          } else {
+            rig.seatVel.y = 0;
+            rig.seatPhase = 'skid';
+          }
+        }
+      } else if (rig.seatPhase === 'skid') {
+        rig.seatPos.y = 0.25;
+        const skid = Math.exp(-5.5 * safeDt);
+        rig.seatVel.x *= skid;
+        rig.seatVel.z *= skid;
+        rig.seatPos.x += rig.seatVel.x * safeDt;
+        rig.seatPos.z += rig.seatVel.z * safeDt;
+        const settleLerp = Math.min(1, safeDt * 10);
+        const targetRestX = Math.round(rig.seatRot.x / (Math.PI * 0.5)) * (Math.PI * 0.5);
+        rig.seatRot.x += (targetRestX - rig.seatRot.x) * settleLerp;
+        rig.seatRot.z += (0 - rig.seatRot.z) * settleLerp;
+        if (rig.seatVel.x * rig.seatVel.x + rig.seatVel.z * rig.seatVel.z < 0.002) {
+          rig.seatPhase = 'settled';
+        }
       }
-      _dummyObj.updateMatrix();
-      rig.caltropInstanced.setMatrixAt(i, _dummyObj.matrix);
+
+      rig.passengerSeatGroup.position.copy(rig.seatPos);
+      rig.passengerSeatGroup.rotation.copy(rig.seatRot);
+
+      if (rig.hatchTimer >= 0.04 && rig.hatchTimer <= 0.20) {
+        airBurstBudget = 16; // Immediate high-pressure valve release flash right as launch begins
+      } else if (rig.hatchTimer > 0.20 && rig.hatchTimer <= 0.38) {
+        airBurstBudget = 7;  // Trailing pneumatic exhaust plume as pistons clear the floor cylinders
+      }
+    } else {
+      // Smoothly retract seat and reseat roof panel 100% flush & seamless when reset
+      rig.hatchTimer = 0;
+      rig.seatPhase = 'stowed';
+      const resetLerp = Math.min(1, safeDt * 7.5);
+      rig.hatchOpen += (0 - rig.hatchOpen) * resetLerp;
+      const showCutoutTrim = rig.hatchOpen > 0.015;
+      rig.outerBevelMesh.visible = showCutoutTrim;
+      rig.panelSkirtMesh.visible = showCutoutTrim;
+      rig.roofSealMesh.visible = showCutoutTrim;
+      rig.innerFlangeMesh.visible = showCutoutTrim;
+      rig.seatEjectProgress += (0 - rig.seatEjectProgress) * resetLerp;
+
+      rig.roofPos.lerp(rig.roofHatchBasePos, resetLerp);
+      rig.roofRot.x += (0 - rig.roofRot.x) * resetLerp;
+      rig.roofRot.y += (0 - rig.roofRot.y) * resetLerp;
+      rig.roofRot.z += (0 - rig.roofRot.z) * resetLerp;
+      rig.roofHatchGroup.visible = true;
+      rig.roofHatchGroup.position.copy(rig.roofPos);
+      rig.roofHatchGroup.rotation.copy(rig.roofRot);
+
+      rig.seatPos.lerp(rig.passengerSeatBasePos, resetLerp);
+      rig.seatRot.x += (0 - rig.seatRot.x) * resetLerp;
+      rig.seatRot.y += (0 - rig.seatRot.y) * resetLerp;
+      rig.seatRot.z += (0 - rig.seatRot.z) * resetLerp;
+      rig.passengerSeatGroup.position.copy(rig.seatPos);
+      rig.passengerSeatGroup.rotation.copy(rig.seatRot);
+    }
+
+    // Update compressed-air vapour burst particles from the twin floor cylinders
+    // Physically constrained by:
+    //  1) The rising leather seat cushion underside (deflects around the cushion perimeter, never passes through the seat)
+    //  2) The solid enclosed passenger cabin walls (left door interior card + closed window glass at x <= 0.455m,
+    //     center transmission tunnel at x >= 0.075m, front footwell bulkhead, rear bench, and roof surround)
+    // so pneumatic vapour can ONLY escape upward through the open roof hatch (x ∈ [0.04, 0.49], z ∈ [-0.56, 0.18])!
+    const airPosAttr = rig.ejectAirPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const airAgeAttr = rig.ejectAirPoints.geometry.getAttribute('aAge') as THREE.BufferAttribute;
+    const airSizeAttr = rig.ejectAirPoints.geometry.getAttribute('aSize') as THREE.BufferAttribute;
+    const airSeedAttr = rig.ejectAirPoints.geometry.getAttribute('aSeed') as THREE.BufferAttribute;
+    const airRotAttr = rig.ejectAirPoints.geometry.getAttribute('aRot') as THREE.BufferAttribute;
+    const seatPos = rig.passengerSeatGroup.position;
+    // Bottom surface of the leather bucket seat cushion is ~0.18m below passengerSeatGroup origin; allow a 4cm buffer
+    const seatUndersideY = seatPos.y - 0.21;
+    const seatHalfW = 0.24;
+    const seatHalfL = 0.26;
+    let airDirty = false;
+    for (let i = 0; i < rig.ejectAirParticles.length; i++) {
+      const ap = rig.ejectAirParticles[i];
+      if (!ap.active && airBurstBudget > 0) {
+        airBurstBudget--;
+        ap.active = true;
+        ap.age = 0;
+        ap.life = 0.26 + Math.random() * 0.22;
+        const sideX = i % 2 === 0 ? -0.10 : 0.10;
+        const cylX = rig.passengerSeatBasePos.x + sideX;
+        const cylZ = rig.passengerSeatBasePos.z - 0.04;
+        // Spawn tightly at the twin floor cylinder collars (y = 0.41m), strictly below the rising seat cushion
+        const spawnY = Math.min(0.41 + Math.random() * 0.025, Math.max(0.37, seatUndersideY - 0.015));
+        ap.pos.set(
+          cylX + (Math.random() - 0.5) * 0.016,
+          spawnY,
+          cylZ + (Math.random() - 0.5) * 0.016
+        );
+        // High-velocity vertical pneumatic jet directed straight up the piston axis toward the open roof hatch
+        // (zero artificial outward X blast toward the solid door!)
+        ap.vel.set(
+          (Math.random() - 0.5) * 0.32,
+          2.65 + Math.random() * 1.85,
+          -0.38 + (Math.random() - 0.5) * 0.35
+        );
+        ap.baseSize = 0.068 + Math.random() * 0.052;
+        ap.seed = Math.random() * 100;
+        ap.rot = Math.random() * Math.PI * 2;
+      }
+      if (ap.active) {
+        airDirty = true;
+        ap.age += safeDt;
+        const t = ap.age / ap.life;
+        if (t >= 1) {
+          ap.active = false;
+          airPosAttr.setXYZ(i, 0, -10, 0);
+          airAgeAttr.setX(i, 1);
+        } else {
+          // Pneumatic air drag + upward chimney draft through the open roof hatch
+          ap.vel.multiplyScalar(Math.pow(0.22, safeDt));
+          ap.vel.y += 0.85 * safeDt;
+          ap.rot += (i % 2 === 0 ? 2.1 : -2.1) * safeDt;
+          ap.pos.addScaledVector(ap.vel, safeDt);
+
+          // 1. Physical collision & deflection against the rising seat cushion underside
+          const dxSeat = ap.pos.x - seatPos.x;
+          const dzSeat = ap.pos.z - (seatPos.z + 0.01);
+          if (
+            Math.abs(dxSeat) < seatHalfW &&
+            Math.abs(dzSeat) < seatHalfL &&
+            ap.pos.y > seatUndersideY &&
+            ap.pos.y < seatPos.y + 0.30
+          ) {
+            ap.pos.y = seatUndersideY;
+            const upSpeed = Math.max(0, ap.vel.y);
+            ap.vel.y = Math.min(ap.vel.y, 0.35);
+            // Deflect predominantly fore/aft and inboard (away from the close left door panel) so vapour vents up behind/around the seat
+            const pushX = dxSeat >= 0 ? Math.min(0.28, dxSeat * 1.4) : -0.55;
+            const pushZ = dzSeat >= 0 ? 0.55 : -0.65;
+            ap.vel.x += pushX * (upSpeed * 0.55 + 0.25);
+            ap.vel.z += pushZ * (upSpeed * 0.65 + 0.30);
+          }
+
+          // 2. Solid Cabin Enclosure Collisions (Left Door Panel + Closed Window Glass, Center Tunnel, Footwell & Rear Bulkhead)
+          // Below the roof hatch opening (y < 1.32m), the passenger cabin is a sealed solid enclosure
+          if (ap.pos.y < 1.34) {
+            // Left passenger door inner leather card (x = 0.601m) & closed door window glass (x = 0.562m):
+            // Account for sprite world radius (~0.09m) by clamping strictly at x <= 0.455m and redirecting flow upward!
+            const maxCabinX = ap.pos.y < 0.88 ? 0.465 : 0.450;
+            if (ap.pos.x > maxCabinX) {
+              ap.pos.x = maxCabinX;
+              const hitSpeedX = Math.max(0, ap.vel.x);
+              ap.vel.x = -hitSpeedX * 0.25;
+              ap.vel.y += hitSpeedX * 0.65; // Wall boundary layer redirects pneumatic jet upward toward the open roof hatch
+            }
+            // Center transmission tunnel & armrest console (x >= 0.080m)
+            if (ap.pos.x < 0.080) {
+              ap.pos.x = 0.080;
+              if (ap.vel.x < 0) ap.vel.x = -ap.vel.x * 0.25;
+            }
+            // Front dashboard / footwell bulkhead (z <= 0.16m) and rear seat bulkhead (z >= -0.52m)
+            if (ap.pos.z > 0.16) {
+              ap.pos.z = 0.16;
+              if (ap.vel.z > 0) ap.vel.z = -ap.vel.z * 0.25;
+            } else if (ap.pos.z < -0.52) {
+              ap.pos.z = -0.52;
+              if (ap.vel.z < 0) ap.vel.z = -ap.vel.z * 0.25;
+            }
+          }
+
+          // 3. Floor pan boundary (y >= 0.35m)
+          if (ap.pos.y < 0.35) {
+            ap.pos.y = 0.35;
+            if (ap.vel.y < 0) ap.vel.y = Math.abs(ap.vel.y) * 0.25;
+          }
+
+          airPosAttr.setXYZ(i, ap.pos.x, ap.pos.y, ap.pos.z);
+          airAgeAttr.setX(i, t);
+          airSizeAttr.setX(i, ap.baseSize);
+          airSeedAttr.setX(i, ap.seed);
+          airRotAttr.setX(i, ap.rot);
+        }
+      }
+    }
+    if (airDirty) {
+      airPosAttr.needsUpdate = true;
+      airAgeAttr.needsUpdate = true;
+      airSizeAttr.needsUpdate = true;
+      airSeedAttr.needsUpdate = true;
+      airRotAttr.needsUpdate = true;
+    }
+
+    // 5A. Volumetric Smoke Screen Particle Simulation
+    const posAttr = rig.smokePoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const ageAttr = rig.smokePoints.geometry.getAttribute('aAge') as THREE.BufferAttribute;
+    const sizeAttr = rig.smokePoints.geometry.getAttribute('aSize') as THREE.BufferAttribute;
+    const seedAttr = rig.smokePoints.geometry.getAttribute('aSeed') as THREE.BufferAttribute;
+    const rotAttr = rig.smokePoints.geometry.getAttribute('aRot') as THREE.BufferAttribute;
+
+    let smokeSpawnBudget = state.smokeScreen ? 8 : 0;
+    let smokeDirty = false;
+    for (let i = 0; i < rig.smokeParticles.length; i++) {
+      const p = rig.smokeParticles[i];
+      if (!p.active && smokeSpawnBudget > 0) {
+        smokeSpawnBudget--;
+        p.active = true;
+        p.age = 0;
+        p.life = 2.6 + Math.random() * 1.6;
+        const side = i % 2 === 0 ? -0.43 : 0.43;
+        p.pos.set(side + (Math.random() - 0.5) * 0.06, 0.295, -2.31);
+        const pipeX = i % 2 === 0 ? rig.smokeTipInnerX : rig.smokeTipOuterX;
+        p.pos.set(pipeX + (Math.random() - 0.5) * 0.026, rig.smokeTipY + (Math.random() - 0.5) * 0.018, rig.smokeTipZ - 0.02);
+        p.vel.set(
+          (Math.random() - 0.5) * 0.65 + (side > 0 ? 0.16 : -0.16),
+          (Math.random() - 0.5) * 0.62 + (pipeX > rig.smokeTipInnerX ? 0.14 : -0.10),
+          0.16 + Math.random() * 0.30,
+          -(2.6 + Math.random() * 1.6)
+        );
+        p.baseSize = 0.85 + Math.random() * 0.7;
+        p.seed = Math.random() * 100;
+        p.rot = Math.random() * Math.PI * 2;
+      }
+
+      if (p.active) {
+        smokeDirty = true;
+        p.age += safeDt;
+        const t = p.age / p.life;
+        if (t >= 1) {
+          p.active = false;
+          posAttr.setXYZ(i, 0, -10, 0);
+          ageAttr.setX(i, 1);
+        } else {
+          // Strong aerodynamic drag + ground-hugging turbulent vortex wake
+          p.vel.z *= Math.pow(0.38, safeDt);
+          p.vel.x += Math.sin(rig.time * 2.8 + p.seed + p.pos.z * 1.4) * 0.75 * safeDt;
+          p.vel.y += (0.24 - p.vel.y) * 0.65 * safeDt;
+          p.pos.addScaledVector(p.vel, safeDt);
+          if (p.pos.y < 0.16) p.pos.y = 0.16;
+
+          posAttr.setXYZ(i, p.pos.x, p.pos.y, p.pos.z);
+          ageAttr.setX(i, t);
+          sizeAttr.setX(i, p.baseSize);
+          seedAttr.setX(i, p.seed);
+          rotAttr.setX(i, p.rot);
+        }
+      }
+    }
+    if (smokeDirty) {
+      posAttr.needsUpdate = true;
+      ageAttr.needsUpdate = true;
+      sizeAttr.needsUpdate = true;
+      seedAttr.needsUpdate = true;
+      rotAttr.needsUpdate = true;
+    }
+
+    // 5B. Left Taillight Hinge & Nozzle-Anchored Viscous Filament -> Deformed Droplets -> Metaball Puddle
+    rig.oilLidOpen += ((state.oilSlick ? 1 : 0) - rig.oilLidOpen) * Math.min(1, safeDt * 7.5);
+    rig.leftOilLampPivot.rotation.x = rig.oilLidOpen * 1.32; // Lifts top amber lamp ~75° upward
+    rig.leftOilNozzle.position.z = -2.165 - rig.oilLidOpen * 0.065;
+    for (const arm of rig.leftOilArms) {
+      arm.visible = rig.oilLidOpen > 0.08;
+      arm.scale.z = Math.max(0.05, rig.oilLidOpen);
+    }
+
+    const nozzleTipZ = rig.leftOilNozzle.position.z - 0.036;
+    const isPouring = state.oilSlick && rig.oilLidOpen > 0.65;
+    // Smooth, heavy high-viscosity pump pressure wave (continuous cohesive flow, never chopped up)
+    const pumpWave = 0.5 + 0.5 * Math.sin(rig.time * 4.2) + 0.25 * Math.sin(rig.time * 9.6);
+
+    rig.oilBlobMat.uniforms.uTime.value = rig.time;
+    rig.oilFilamentMesh.position.z = nozzleTipZ + 0.008;
+    rig.oilFilamentMat.uniforms.uTime.value = rig.time;
+    rig.oilFilamentMat.uniforms.uActive.value +=
+      ((isPouring ? 1 : 0) - rig.oilFilamentMat.uniforms.uActive.value) * Math.min(1, safeDt * 9);
+    rig.oilFilamentMat.uniforms.uLength.value = 0.78 + 0.20 * Math.sin(rig.time * 4.8);
+
+    if (isPouring) {
+      rig.oilSpawnAccum += safeDt;
+      const spawnInterval = 0.0075; // High-density overlapping emission (~133 packets/sec)
+      while (rig.oilSpawnAccum >= spawnInterval) {
+        rig.oilSpawnAccum -= spawnInterval;
+        const slot = rig.oilDroplets.find((d) => !d.active);
+        if (!slot) break;
+        slot.active = true;
+        slot.age = 0;
+        slot.life = 1.35;
+        // Coherent travelling pressure pulses produce thick globs connected by stretched viscous ligaments
+        const pulse = 0.5 + 0.5 * Math.sin(rig.time * 13.5);
+        slot.radius = 0.0062 + 0.0038 * pulse;
+        slot.elongation = 5.2 + 2.8 * (1.0 - pulse);
+        const swayX = Math.sin(rig.time * 5.2) * 0.0022;
+        const swayY = Math.cos(rig.time * 6.0) * 0.0018;
+        slot.pos.set(0.6325 + swayX, 0.770 + swayY, nozzleTipZ - 0.004);
+        const jetSpeed = 1.34 + 0.10 * pumpWave;
+        slot.vel.set(
+          Math.sin(rig.time * 4.6) * 0.032,
+          0.038 + Math.cos(rig.time * 5.4) * 0.015,
+          -jetSpeed
+        );
+      }
+    }
+
+    rig.oilImpact.z += safeDt;
+
+    let oilDirty = false;
+    for (let i = 0; i < rig.oilDroplets.length; i++) {
+      const d = rig.oilDroplets[i];
+      if (d.active) {
+        oilDirty = true;
+        d.age += safeDt;
+        d.vel.y -= 3.8 * safeDt;
+        d.pos.addScaledVector(d.vel, safeDt);
+        if (d.pos.y <= 0.005 || d.age >= d.life) {
+          if (d.pos.y <= 0.005) {
+            rig.oilImpact.set(d.pos.x, d.pos.z, 0);
+            let merged = false;
+            for (const mb of rig.oilMetaballs) {
+              if (mb.active && Math.hypot(mb.x - d.pos.x, mb.z - d.pos.z) < 0.16) {
+                mb.r = Math.min(0.32, Math.hypot(mb.r, d.radius * 1.55));
+                mb.vx += (d.vel.x * 0.06 + (Math.random() - 0.5) * 0.03);
+                mb.vz -= 0.018;
+                merged = true;
+                break;
+              }
+            }
+            if (!merged) {
+              const freeMb = rig.oilMetaballs.find((m) => !m.active);
+              if (freeMb) {
+                freeMb.active = true;
+                freeMb.x = d.pos.x;
+                freeMb.z = d.pos.z;
+                freeMb.vx = (Math.random() - 0.5) * 0.06;
+                freeMb.vz = -0.055 - Math.random() * 0.04;
+                freeMb.r = 0.065 + Math.random() * 0.025;
+              }
+            }
+          }
+          d.active = false;
+          _dummyObj.position.set(0, -10, 0);
+          _dummyObj.scale.setScalar(0.0001);
+        } else {
+          _dummyObj.position.copy(d.pos);
+          _lookTarget.copy(d.pos).add(d.vel);
+          _dummyObj.lookAt(_lookTarget);
+          // High-viscosity liquid columns stretch smoothly along their parabolic trajectory and swell near impact
+          const flightProgress = THREE.MathUtils.clamp(d.age / 0.65, 0, 1);
+          const rDynamic = d.radius * THREE.MathUtils.lerp(0.95, 1.18, flightProgress);
+          const lenDynamic = d.radius * d.elongation * THREE.MathUtils.lerp(1.15, 0.78, flightProgress);
+          _dummyObj.scale.set(rDynamic, rDynamic, lenDynamic);
+        }
+        _dummyObj.updateMatrix();
+        rig.oilBlobInstanced.setMatrixAt(i, _dummyObj.matrix);
+      }
+    }
+    if (oilDirty) {
+      rig.oilBlobInstanced.instanceMatrix.needsUpdate = true;
+    }
+
+    // Slowly creeping high-viscosity damped metaballs on the ground
+    const ballUniforms = rig.oilPuddleMat.uniforms.uBalls.value as THREE.Vector4[];
+    const damp = Math.exp(-4.2 * safeDt);
+    for (let i = 0; i < rig.oilMetaballs.length; i++) {
+      const mb = rig.oilMetaballs[i];
+      if (mb.active) {
+        mb.vx *= damp;
+        mb.vz *= damp;
+        mb.x += mb.vx * safeDt;
+        mb.z += mb.vz * safeDt;
+        if (!state.oilSlick) {
+          mb.r -= 0.045 * safeDt;
+          if (mb.r <= 0.002) {
+            mb.active = false;
+            mb.r = 0;
+          }
+        }
+        ballUniforms[i].set(mb.x, mb.z, mb.r, 0);
+      } else {
+        ballUniforms[i].set(0, -10, 0, 0);
+      }
+    }
+    rig.oilPuddleMat.uniforms.uTime.value = rig.time;
+
+    // 5C. Right Taillight Hinge & 4-Sided Steel Caltrop Dispenser
+    rig.caltropLidOpen += ((state.caltrops ? 1 : 0) - rig.caltropLidOpen) * Math.min(1, safeDt * 7.5);
+    rig.rightCaltropPivot.rotation.x = -rig.caltropLidOpen * 1.65; // Flips entire right cluster ~95° down
+
+    let caltropSpawnBudget = state.caltrops && rig.caltropLidOpen > 0.65 ? 2 : 0;
+    let caltropDirty = false;
+    for (let i = 0; i < rig.caltrops.length; i++) {
+      const c = rig.caltrops[i];
+      if (!c.active && caltropSpawnBudget > 0) {
+        caltropSpawnBudget--;
+        c.active = true;
+        c.settled = false;
+        c.bounces = 0;
+        c.age = 0;
+        c.life = 6.0 + Math.random() * 2.5;
+        // Alternate between the twin launch chutes (-0.646 outboard, -0.619 inboard) with divergent fan angles
+        const isInboardChute = i % 2 === 0;
+        const chuteX = isInboardChute ? -0.619 : -0.646;
+        c.pos.set(
+          chuteX + (Math.random() - 0.5) * 0.010,
+          0.675 + (Math.random() - 0.5) * 0.008,
+          -2.185
+        );
+        // Fan horizontally across the road lane behind the car (slight inboard bias toward car centerline + wide lateral cone)
+        const chuteBiasX = isInboardChute ? 0.36 : -0.22;
+        const fanSpreadX = (Math.random() - 0.44) * 1.65;
+        const launchSpeedZ = -(1.55 + Math.random() * 1.65);
+        c.vel.set(
+          chuteBiasX + fanSpreadX,
+          0.18 + Math.random() * 0.38,
+          launchSpeedZ
+        );
+        c.rot.set(
+          Math.random() * Math.PI * 2,
+          Math.random() * Math.PI * 2,
+          Math.random() * Math.PI * 2
+        );
+        c.angVel.set(
+          (Math.random() - 0.5) * 18,
+          (Math.random() - 0.5) * 18,
+          (Math.random() - 0.5) * 18
+        );
+        c.restRotY = Math.random() * Math.PI * 2;
+      }
+
+      if (c.active) {
+        caltropDirty = true;
+        c.age += safeDt;
+        if (c.age >= c.life && !state.caltrops) {
+          c.active = false;
+        } else if (!c.settled) {
+          if (c.pos.y > 0.030) {
+            // Ballistic flight + steel-on-tarmac bouncing
+            c.vel.y -= 7.4 * safeDt;
+            c.pos.addScaledVector(c.vel, safeDt);
+            c.rot.x += c.angVel.x * safeDt;
+            c.rot.y += c.angVel.y * safeDt;
+            c.rot.z += c.angVel.z * safeDt;
+
+            if (c.pos.y <= 0.009) {
+              c.pos.y = 0.009;
+              c.bounces++;
+              // Hardened 4-spike steel tetrahedron hitting asphalt: off-axis spike contact imparts realistic lateral ricochet
+              if (Math.abs(c.vel.y) > 0.32 && c.bounces <= 4) {
+                const restitution = THREE.MathUtils.clamp(0.44 - c.bounces * 0.07, 0.18, 0.44);
+                const impactEnergy = Math.min(1.2, Math.abs(c.vel.y));
+                c.vel.y = Math.abs(c.vel.y) * restitution;
+                // Spike tip deflection scatters velocity laterally while preserving forward/rearward momentum
+                c.vel.x = c.vel.x * 0.80 + (Math.random() - 0.47) * 0.58 * impactEnergy;
+                c.vel.z = c.vel.z * 0.78 + (Math.random() - 0.5) * 0.38 * impactEnergy;
+                c.angVel.set(
+                  (Math.random() - 0.5) * 16 * restitution,
+                  (Math.random() - 0.5) * 20 * restitution,
+                  (Math.random() - 0.5) * 16 * restitution
+                );
+              } else {
+                // Transition to ground skitter / sliding phase before coming to rest
+                c.vel.y = 0;
+                c.restRotY = c.rot.y;
+              }
+            }
+          } else {
+            // Ground skitter phase: caltrop slides and rocks to a stop on its 3 base spikes with 1 spike pointing straight up
+            c.pos.y = 0.009;
+            const slideFriction = Math.exp(-6.5 * safeDt);
+            c.vel.x *= slideFriction;
+            c.vel.z *= slideFriction;
+            c.pos.x += c.vel.x * safeDt;
+            c.pos.z += c.vel.z * safeDt;
+
+            const speedSq = c.vel.x * c.vel.x + c.vel.z * c.vel.z;
+            const settleLerp = Math.min(1, safeDt * 14);
+            c.rot.x += (0 - c.rot.x) * settleLerp;
+            c.rot.z += (0 - c.rot.z) * settleLerp;
+            c.restRotY += c.angVel.y * safeDt * 0.25;
+            c.angVel.y *= slideFriction;
+            c.rot.y = c.restRotY;
+
+            if (speedSq < 0.0012 && Math.abs(c.rot.x) < 0.02 && Math.abs(c.rot.z) < 0.02) {
+              c.rot.set(0, c.restRotY, 0);
+              c.settled = true;
+            }
+          }
+        }
+        if (c.active) {
+          _dummyObj.position.copy(c.pos);
+          _dummyObj.rotation.copy(c.rot);
+          _dummyObj.scale.setScalar(1);
+        } else {
+          _dummyObj.position.set(0, -10, 0);
+          _dummyObj.scale.setScalar(0.001);
+        }
+        _dummyObj.updateMatrix();
+        rig.caltropInstanced.setMatrixAt(i, _dummyObj.matrix);
+      }
+    }
+    if (caltropDirty) {
+      rig.caltropInstanced.instanceMatrix.needsUpdate = true;
     }
   }
-  if (caltropDirty) {
-    rig.caltropInstanced.instanceMatrix.needsUpdate = true;
-  }
-}
