@@ -1136,9 +1136,6 @@ export function createQBranchGadgetsRig(
         new THREE.CylinderGeometry(0.0305, 0.0305, 0.056, 24, 1, true),
         gunmetalMat
       );
-      smokeNozzle.rotation.x = Math.PI / 2;
-      smokeNozzle.position.set(sideX, 0.295, -2.265);
-      root.add(smokeNozzle);
       injectorSleeve.rotation.x = Math.PI / 2;
       injectorSleeve.position.set(pipeX, exPipeY, exTipZ + 0.068);
       root.add(injectorSleeve);
@@ -1726,29 +1723,28 @@ export function createQBranchGadgetsRig(
       uniforms: {
         uTime: { value: 0 },
         uActive: { value: 0 },
-        uLength: { value: 1 },
+        uStart: { value: 0 },
+        uLength: { value: 0 },
       },
       vertexShader: `
         varying vec2 vUv;
         varying vec3 vNormal;
         varying vec3 vViewDir;
         uniform float uTime;
-        uniform float uLength;
         void main() {
           vUv = uv;
           float u = uv.x;
           vec3 p = position;
-          // High-viscosity Rayleigh-Plateau traveling surface tension waves & organic sway
-          float env = smoothstep(0.03, 0.25, u);
-          float wave1 = sin(u * 15.0 - uTime * 11.5);
-          float wave2 = cos(u * 26.0 - uTime * 17.0);
-          float radiusMod = 1.0 + (0.28 * wave1 + 0.14 * wave2) * env;
-          p.xy += normal.xy * ((radiusMod - 1.0) * 0.0034);
-          p.x += sin(u * 6.5 - uTime * 5.2) * 0.0065 * u * env;
-          p.y += cos(u * 8.0 - uTime * 6.0) * 0.0045 * u * env;
+          // High-viscosity Rayleigh-Plateau traveling surface tension waves along the single cohesive stream
+          // (pure radial modulation so the core never drifts off the droplet centerline or splits in two)
+          float env = smoothstep(0.03, 0.22, u);
+          float wave1 = sin(u * 16.0 - uTime * 12.0);
+          float wave2 = cos(u * 28.0 - uTime * 18.0);
+          float radiusMod = 1.0 + (0.22 * wave1 + 0.10 * wave2) * env;
+          p.xy += normal.xy * ((radiusMod - 1.0) * 0.0028);
 
           vec4 wp = modelMatrix * vec4(p, 1.0);
-          vec3 pertN = normalize(normal + vec3(0.18 * wave1 * env, 0.14 * wave2 * env, 0.0));
+          vec3 pertN = normalize(normal + vec3(0.14 * wave1 * env, 0.12 * wave2 * env, 0.0));
           vNormal = normalize(mat3(modelMatrix) * pertN);
           vViewDir = normalize(cameraPosition - wp.xyz);
           gl_Position = projectionMatrix * viewMatrix * wp;
@@ -1759,9 +1755,10 @@ export function createQBranchGadgetsRig(
         varying vec3 vNormal;
         varying vec3 vViewDir;
         uniform float uActive;
+        uniform float uStart;
         uniform float uLength;
         void main() {
-          if (uActive <= 0.01 || vUv.x > uLength) discard;
+          if (uActive <= 0.01 || vUv.x < uStart || vUv.x > uLength) discard;
           vec3 N = normalize(vNormal);
           vec3 V = normalize(vViewDir);
           float ndotv = clamp(dot(N, V), 0.0, 1.0);
@@ -1777,8 +1774,9 @@ export function createQBranchGadgetsRig(
           float spec2 = pow(max(dot(N, normalize(L2 + V)), 0.0), 18.0);
           col += vec3(0.16, 0.15, 0.14) * fresnel + vec3(0.24, 0.21, 0.17) * (spec1 * 0.20 + spec2 * 0.10);
           col = clamp(col, 0.0, 0.28);
-          float tipFade = 1.0 - smoothstep(uLength - 0.15, uLength, vUv.x);
-          gl_FragColor = vec4(col, uActive * mix(0.94, 1.0, tipFade));
+          float headFade = smoothstep(uStart, min(uLength, uStart + 0.08), vUv.x);
+          float tipFade = 1.0 - smoothstep(max(uStart, uLength - 0.14), uLength, vUv.x);
+          gl_FragColor = vec4(col, uActive * mix(0.94, 1.0, tipFade) * headFade);
         }
       `,
     });
@@ -2609,12 +2607,9 @@ export function createQBranchGadgetsRig(
         p.active = true;
         p.age = 0;
         p.life = 2.6 + Math.random() * 1.6;
-        const side = i % 2 === 0 ? -0.43 : 0.43;
-        p.pos.set(side + (Math.random() - 0.5) * 0.06, 0.295, -2.31);
         const pipeX = i % 2 === 0 ? rig.smokeTipInnerX : rig.smokeTipOuterX;
         p.pos.set(pipeX + (Math.random() - 0.5) * 0.026, rig.smokeTipY + (Math.random() - 0.5) * 0.018, rig.smokeTipZ - 0.02);
         p.vel.set(
-          (Math.random() - 0.5) * 0.65 + (side > 0 ? 0.16 : -0.16),
           (Math.random() - 0.5) * 0.62 + (pipeX > rig.smokeTipInnerX ? 0.14 : -0.10),
           0.16 + Math.random() * 0.30,
           -(2.6 + Math.random() * 1.6)
@@ -2667,15 +2662,25 @@ export function createQBranchGadgetsRig(
 
     const nozzleTipZ = rig.leftOilNozzle.position.z - 0.036;
     const isPouring = state.oilSlick && rig.oilLidOpen > 0.65;
-    // Smooth, heavy high-viscosity pump pressure wave (continuous cohesive flow, never chopped up)
-    const pumpWave = 0.5 + 0.5 * Math.sin(rig.time * 4.2) + 0.25 * Math.sin(rig.time * 9.6);
 
     rig.oilBlobMat.uniforms.uTime.value = rig.time;
     rig.oilFilamentMesh.position.z = nozzleTipZ + 0.008;
     rig.oilFilamentMat.uniforms.uTime.value = rig.time;
-    rig.oilFilamentMat.uniforms.uActive.value +=
-      ((isPouring ? 1 : 0) - rig.oilFilamentMat.uniforms.uActive.value) * Math.min(1, safeDt * 9);
-    rig.oilFilamentMat.uniforms.uLength.value = 0.78 + 0.20 * Math.sin(rig.time * 4.8);
+    if (isPouring) {
+      // Extend monotonically forward on start (never oscillates backward or reverses!)
+      rig.oilFilamentMat.uniforms.uStart.value = 0;
+      rig.oilFilamentMat.uniforms.uActive.value = Math.min(1, rig.oilFilamentMat.uniforms.uActive.value + safeDt * 10);
+      rig.oilFilamentMat.uniforms.uLength.value = Math.min(1, rig.oilFilamentMat.uniforms.uLength.value + safeDt * 2.1);
+    } else {
+      // When shut off, pinch off forward from the nozzle toward the ground rather than retracting backward
+      const nextStart = rig.oilFilamentMat.uniforms.uStart.value + safeDt * 2.4;
+      rig.oilFilamentMat.uniforms.uStart.value = Math.min(1.02, nextStart);
+      if (nextStart >= 0.98) {
+        rig.oilFilamentMat.uniforms.uActive.value = 0;
+        rig.oilFilamentMat.uniforms.uLength.value = 0;
+        rig.oilFilamentMat.uniforms.uStart.value = 0;
+      }
+    }
 
     if (isPouring) {
       rig.oilSpawnAccum += safeDt;
@@ -2687,19 +2692,12 @@ export function createQBranchGadgetsRig(
         slot.active = true;
         slot.age = 0;
         slot.life = 1.35;
-        // Coherent travelling pressure pulses produce thick globs connected by stretched viscous ligaments
+        // Coherent travelling pressure pulses produce thick globs connected along the exact filament trajectory
         const pulse = 0.5 + 0.5 * Math.sin(rig.time * 13.5);
-        slot.radius = 0.0062 + 0.0038 * pulse;
-        slot.elongation = 5.2 + 2.8 * (1.0 - pulse);
-        const swayX = Math.sin(rig.time * 5.2) * 0.0022;
-        const swayY = Math.cos(rig.time * 6.0) * 0.0018;
-        slot.pos.set(0.6325 + swayX, 0.770 + swayY, nozzleTipZ - 0.004);
-        const jetSpeed = 1.34 + 0.10 * pumpWave;
-        slot.vel.set(
-          Math.sin(rig.time * 4.6) * 0.032,
-          0.038 + Math.cos(rig.time * 5.4) * 0.015,
-          -jetSpeed
-        );
+        slot.radius = 0.0060 + 0.0032 * pulse;
+        slot.elongation = 5.5 + 2.5 * (1.0 - pulse);
+        slot.pos.set(0.6325, 0.770, nozzleTipZ - 0.004);
+        slot.vel.set(0, 0.04, -1.38);
       }
     }
 

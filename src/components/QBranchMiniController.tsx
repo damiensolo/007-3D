@@ -3,9 +3,6 @@ import * as THREE from 'three';
 import {
   ChevronDown,
   ChevronUp,
-  Flame,
-  Gamepad2,
-  RotateCcw,
   ShieldAlert,
 } from 'lucide-react';
 import {
@@ -399,7 +396,6 @@ export const QBranchMiniController: React.FC<QBranchMiniControllerProps> = ({
           className="flex items-center gap-2.5 px-3.5 py-2.5 gf-panel-gold hover:bg-[#121214] font-display-bj text-xs font-bold tracking-[0.16em] text-[#F4F1EA] transition cursor-pointer"
           title="Expand 3D Q-Branch Armrest Controller"
         >
-          <Gamepad2 className="w-4 h-4 text-[#D4AF37]" />
           <span>007 3D CONSOLE</span>
           {activeGadgetCount > 0 && (
               <span className="px-1.5 py-0.5 font-mono-bj text-[10px] font-bold bg-[#D4AF37] text-[#050505]">
@@ -529,7 +525,6 @@ export const QBranchMiniController: React.FC<QBranchMiniControllerProps> = ({
               : 'Press the red gear-knob button to trigger the passenger ejector seat'
           }
         >
-          <Flame className="w-3.5 h-3.5" />
           <span>
             {!qBranchState.gearCapOpen
               ? 'FLIP CAP'
@@ -548,7 +543,6 @@ export const QBranchMiniController: React.FC<QBranchMiniControllerProps> = ({
           className="bj-stow-hover flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-[1px] font-display-bj text-[11px] font-semibold tracking-[0.1em] bg-[#0e0e10] hover:bg-[#16161a] text-[#F4F1EA]/80 border border-[#F4F1EA]/20 transition cursor-pointer"
           title="Stow all deployed Q-Branch gadgets and reset ejector seat"
         >
-          <RotateCcw className="w-3 h-3" />
           <span>STOW ALL</span>
         </button>
       </div>

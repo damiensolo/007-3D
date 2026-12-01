@@ -7,18 +7,12 @@ import {
   Crosshair,
   Eye,
   EyeOff,
-  Film,
-  Flame,
-  Layers,
   Maximize2,
   Pause,
   Play,
-  RotateCcw,
   Search,
   ShieldAlert,
-  SlidersHorizontal,
   Sparkles,
-  Target,
   Volume2,
   VolumeX,
   X,
@@ -460,14 +454,8 @@ return (
       onPause={() => setIsPlayingAudio(false)}
     />
 
-    {/* Persistent 4 Gold Optical Gate Corner Registration Marks (kept across all modes) */}
+    {/* 1964 35mm Technicolor Film-Gate, Grain & 1.66:1 Aspect Framing ('subtle' | 'technicolor') */}
     <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
-      <div className="absolute top-2.5 left-2.5 w-5 h-5 border-t-2 border-l-2 border-[#D4AF37]/65" />
-      <div className="absolute top-2.5 right-2.5 w-5 h-5 border-t-2 border-r-2 border-[#D4AF37]/65" />
-      <div className="absolute bottom-2.5 left-2.5 w-5 h-5 border-b-2 border-l-2 border-[#D4AF37]/65" />
-      <div className="absolute bottom-2.5 right-2.5 w-5 h-5 border-b-2 border-r-2 border-[#D4AF37]/65" />
-
-      {/* 1964 35mm Technicolor Film-Gate, Grain & 1.66:1 Aspect Framing ('subtle' | 'technicolor') */}
       {isVintageActive && (
         <>
           {filmLook === 'subtle' ? (
@@ -576,7 +564,6 @@ return (
           }`}
         title="Cycle Film Look: 1. Original Studio · 2. 1964 Subtle 35mm · 3. 1964 Vivid Technicolor"
       >
-        <Sparkles className="w-3 h-3" />
         <span>
           {filmLook === 'technicolor'
             ? '1964 TECHNICOLOR'
@@ -607,8 +594,7 @@ return (
         className="flex items-center gap-1 px-1.5 py-0.5 rounded-[1px] font-mono-bj text-[10px] font-bold uppercase tracking-wider text-[#D4AF37] border border-[#D4AF37]/40 hover:bg-[#D4AF37] hover:text-[#050505] transition cursor-pointer"
         title="Replay Selected 007 Opening Intro"
       >
-        <Film className="w-3 h-3" />
-        <span className="hidden sm:inline">REPLAY</span>
+        <span>REPLAY</span>
       </button>
     </div>
 
@@ -699,7 +685,6 @@ return (
           introUiReady ? 'opacity-100 translate-x-0' : 'opacity-0 -translate-x-3 pointer-events-none'
         }`}
       >
-        <Layers className="w-4 h-4 text-[#D4AF37]" />
         <span>DB5 ATLAS</span>
         <ChevronRight className="w-3.5 h-3.5 text-[#D4AF37]" />
       </button>
@@ -979,7 +964,6 @@ return (
           className="flex items-center gap-2.5 px-3.5 py-2 gf-panel-gold hover:bg-[#121214] font-display-bj text-xs font-bold tracking-[0.16em] text-[#F4F1EA] transition cursor-pointer"
           title="Expand Views & Q-Branch Controls"
         >
-          <SlidersHorizontal className="w-3.5 h-3.5 text-[#D4AF37]" />
           <span>VIEWS &amp; CONTROLS</span>
           {explode > 0 && (
             <span className="px-1.5 py-0.5 font-mono-bj text-[10px] font-bold bg-[#D4AF37] text-[#050505]">
@@ -1022,8 +1006,7 @@ return (
           <div className="flex flex-col gap-2 px-4 py-2.5 gf-panel w-full min-w-[320px] sm:min-w-[540px] lg:min-w-[680px]">
             {/* Kinetic Brownjohn Explode Slider Row ("EXPLODE" spreads apart as slider increases) */}
             <div className="flex items-center gap-4">
-              <div className="flex items-center gap-2 text-xs text-[#F4F1EA] shrink-0 w-28">
-                <SlidersHorizontal className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+              <div className="flex items-center gap-2 text-xs text-[#F4F1EA] shrink-0 w-24">
                 <span
                   className="font-display-bj font-bold transition-all duration-150"
                   style={{ letterSpacing: `${0.06 + explode * 0.34}em` }}
@@ -1052,15 +1035,13 @@ return (
                 title="Reset camera view"
                 className="bj-stow-hover flex items-center gap-1.5 px-2.5 py-1 rounded-[1px] font-display-bj text-xs tracking-[0.1em] text-[#F4F1EA]/75 hover:text-[#F4F1EA] hover:bg-[#141416] transition cursor-pointer shrink-0"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">RESET</span>
+                <span>RESET</span>
               </button>
             </div>
 
             {/* Q-Branch Wing Guns Deployment Slider Row */}
             <div className="flex items-center gap-4 pt-1.5 border-t border-[#F4F1EA]/12">
-              <div className="flex items-center gap-2 text-xs text-[#D96B27] shrink-0 w-28">
-                <Target className="w-3.5 h-3.5 text-[#D96B27] shrink-0" />
+              <div className="flex items-center gap-2 text-xs text-[#D96B27] shrink-0 w-24">
                 <span className="font-display-bj font-bold tracking-[0.12em]">WING GUNS</span>
               </div>
               <input
@@ -1093,7 +1074,6 @@ return (
                   : 'bg-[#0e0e10] text-[#D96B27] border-[#D96B27]/45 hover:bg-[#D96B27]/15'
                   }`}
               >
-                <Flame className="w-3.5 h-3.5" />
                 <span>{gunDeploy < 0.85 ? 'DEPLOY' : isFiringGuns ? 'FIRING' : 'FIRE'}</span>
               </button>
             </div>

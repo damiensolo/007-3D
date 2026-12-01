@@ -2231,10 +2231,9 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
             leftSpinnerPivotPos,
             rightSpinnerMeshes,
             rightSpinnerPivotPos,
-          }
-            },
-      exhaustAnchor
-    );
+          },
+          exhaustAnchor
+        );
     scene.add(gadgetsRig.root);
     gadgetsRig.root.updateMatrixWorld(true);
     gadgetsRigRef.current = gadgetsRig;
