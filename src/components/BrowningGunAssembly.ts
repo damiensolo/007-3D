@@ -441,9 +441,13 @@ export function createBrowningGunRig(
 
   // Twin Acetylene (Red) & Oxygen (Blue) Cylinders inside the inboard front wing bay
   const gasBayX = -sideX * 0.056 * s;
+  const gasTankGeo = new THREE.CylinderGeometry(0.017 * s, 0.017 * s, 0.105 * s, 28);
+  const gasDomeGeo = new THREE.SphereGeometry(0.017 * s, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.5);
+  const gasValveGeo = new THREE.CylinderGeometry(0.0055 * s, 0.0065 * s, 0.018 * s, 18);
+
   const oxyComps: THREE.Mesh[] = [];
   const oxygenTank = register(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.017 * s, 0.017 * s, 0.105 * s, 32), oxygenBlueMat),
+    new THREE.Mesh(gasTankGeo, oxygenBlueMat),
     `${sideLabel} Oxygen Propellant Cylinder`,
     'High-Pressure Steel O₂ Bottle',
     'Compressed oxygen cylinder feeding the Browning barrel gas-simulation mixing manifold.',
@@ -455,27 +459,21 @@ export function createBrowningGunRig(
   root.add(oxygenTank);
 
   for (const ey of [-0.0525 * s, 0.0525 * s]) {
-    const oxyDome = new THREE.Mesh(
-      new THREE.SphereGeometry(0.017 * s, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.5),
-      oxygenBlueMat
-    );
+    const oxyDome = new THREE.Mesh(gasDomeGeo, oxygenBlueMat);
     oxyDome.rotation.x = ey < 0 ? Math.PI : 0;
     oxyDome.position.set(0, ey, 0);
     oxygenTank.add(oxyDome);
     oxyComps.push(oxyDome);
   }
 
-  const oxyValve = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0055 * s, 0.0065 * s, 0.018 * s, 20),
-    brassMat
-  );
+  const oxyValve = new THREE.Mesh(gasValveGeo, brassMat);
   oxyValve.position.set(0, 0.068 * s, 0);
   oxygenTank.add(oxyValve);
   oxyComps.push(oxyValve);
 
   const acetComps: THREE.Mesh[] = [];
   const acetyleneTank = register(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.017 * s, 0.017 * s, 0.105 * s, 32), acetyleneRedMat),
+    new THREE.Mesh(gasTankGeo, acetyleneRedMat),
     `${sideLabel} Acetylene Gas Cylinder`,
     'Pressurized C₂H₂ Steel Bottle',
     'Acetylene gas bottle paired with oxygen to produce realistic muzzle-flash combustion bursts.',
@@ -487,20 +485,14 @@ export function createBrowningGunRig(
   root.add(acetyleneTank);
 
   for (const ey of [-0.0525 * s, 0.0525 * s]) {
-    const acetDome = new THREE.Mesh(
-      new THREE.SphereGeometry(0.017 * s, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.5),
-      acetyleneRedMat
-    );
+    const acetDome = new THREE.Mesh(gasDomeGeo, acetyleneRedMat);
     acetDome.rotation.x = ey < 0 ? Math.PI : 0;
     acetDome.position.set(0, ey, 0);
     acetyleneTank.add(acetDome);
     acetComps.push(acetDome);
   }
 
-  const acetValve = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0055 * s, 0.0065 * s, 0.018 * s, 20),
-    brassMat
-  );
+  const acetValve = new THREE.Mesh(gasValveGeo, brassMat);
   acetValve.position.set(0, 0.068 * s, 0);
   acetyleneTank.add(acetValve);
   acetComps.push(acetValve);
@@ -512,7 +504,7 @@ export function createBrowningGunRig(
     new THREE.Vector3(gasBayX, 0.022 * s, -0.114 * s),
   ]);
   const gasTeeLine = new THREE.Mesh(
-    new THREE.TubeGeometry(gasTeeCurve, 16, 0.0024 * s, 14, false),
+    new THREE.TubeGeometry(gasTeeCurve, 14, 0.0024 * s, 12, false),
     copperMat
   );
   root.add(gasTeeLine);
@@ -524,7 +516,7 @@ export function createBrowningGunRig(
     new THREE.Vector3(-sideX * 0.020 * s, -0.006 * s, -0.125 * s),
   ]);
   const gasFeedLine = register(
-    new THREE.Mesh(new THREE.TubeGeometry(gasLineCurve, 28, 0.0026 * s, 14, false), copperMat),
+    new THREE.Mesh(new THREE.TubeGeometry(gasLineCurve, 22, 0.0026 * s, 12, false), copperMat),
     `${sideLabel} Oxy-Acetylene Gas Feed Line`,
     'Annealed Copper Gas Line',
     'Delivers metered acetylene and oxygen from the wing cylinders to the breech mixing block.',

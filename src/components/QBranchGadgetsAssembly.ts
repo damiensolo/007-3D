@@ -844,10 +844,12 @@ export function createQBranchGadgetsRig(
   shieldCrossbar.position.set(0, 0.42, SHIELD_Z + 0.015);
   root.add(shieldCrossbar);
 
+  const runnerGeo = new THREE.BoxGeometry(0.022, 0.46, 0.028);
+  const guideRollerGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.016, 20);
   for (const rx of [-0.415, 0.415]) {
     const runnerComps: THREE.Mesh[] = [];
     const runnerChannel = register(
-      new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.46, 0.028), gunmetalMat),
+      new THREE.Mesh(runnerGeo, gunmetalMat),
       rx < 0 ? 'Left Vertical Shield Guide Runner' : 'Right Vertical Shield Guide Runner',
       'Machined Steel U-Channel Rail',
       'Vertical guide runner welded inside the boot to keep the duralumin armor plate aligned under ballistic impact.',
@@ -857,20 +859,21 @@ export function createQBranchGadgetsRig(
     runnerChannel.position.set(rx, 0.65, SHIELD_Z - 0.014);
     root.add(runnerChannel);
 
-    const guideRoller = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.012, 0.012, 0.016, 24),
-      brassMat
-    );
+    const guideRoller = new THREE.Mesh(guideRollerGeo, brassMat);
     guideRoller.rotation.z = Math.PI / 2;
     guideRoller.position.set(0, 0.21, 0.012);
     runnerChannel.add(guideRoller);
     runnerComps.push(guideRoller);
   }
 
+  const liftCylinderGeo = new THREE.CylinderGeometry(0.020, 0.022, 0.30, 32);
+  const glandNutGeo = new THREE.CylinderGeometry(0.023, 0.023, 0.018, 6);
+  const ramInletBossGeo = new THREE.CylinderGeometry(0.0085, 0.0085, 0.014, 6);
+  const pistonRodGeo = new THREE.CylinderGeometry(0.010, 0.010, 0.32, 20);
   for (const hx of [-0.26, 0.26]) {
     const ramComps: THREE.Mesh[] = [];
     const liftCylinder = register(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.022, 0.30, 36), gunmetalMat),
+      new THREE.Mesh(liftCylinderGeo, gunmetalMat),
       hx < 0 ? 'Left Shield Hydraulic Lift Cylinder' : 'Right Shield Hydraulic Lift Cylinder',
       'High-Pressure Hydraulic Actuator',
       'Concealed boot-mounted hydraulic ram driving the bullet-resistant shield up through the deck slot.',
@@ -880,18 +883,12 @@ export function createQBranchGadgetsRig(
     liftCylinder.position.set(hx, 0.57, SHIELD_Z + 0.016);
     root.add(liftCylinder);
 
-    const glandNut = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.023, 0.023, 0.018, 6),
-      brassMat
-    );
+    const glandNut = new THREE.Mesh(glandNutGeo, brassMat);
     glandNut.position.set(0, 0.145, 0);
     liftCylinder.add(glandNut);
     ramComps.push(glandNut);
 
-    const ramInletBoss = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.0085, 0.0085, 0.014, 6),
-      brassMat
-    );
+    const ramInletBoss = new THREE.Mesh(ramInletBossGeo, brassMat);
     ramInletBoss.rotation.x = Math.PI / 2;
     ramInletBoss.position.set(0, -0.13, 0.022);
     liftCylinder.add(ramInletBoss);
@@ -899,7 +896,7 @@ export function createQBranchGadgetsRig(
 
     // Piston rod attached to bulletShieldGroup so it extends smoothly inside the cylinder barrel
     const pistonRod = register(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, 0.32, 24), chromeMat),
+      new THREE.Mesh(pistonRodGeo, chromeMat),
       hx < 0 ? 'Left Shield Hydraulic Piston Rod' : 'Right Shield Hydraulic Piston Rod',
       'Hardened Chrome Steel Rod',
       'Telescoping chrome piston rod bolted to the lower edge of the duralumin armor plate.',
@@ -912,7 +909,7 @@ export function createQBranchGadgetsRig(
   // Central Boot Hydraulic Pump, Reservoir & Twin High-Pressure Feed Lines
   const shieldPumpComps: THREE.Mesh[] = [];
   const shieldPump = register(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.14, 36), gunmetalMat),
+    new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.14, 32), gunmetalMat),
     'Bullet Shield Hydraulic Pump & Reservoir',
     '12V Electro-Hydraulic Power Pack',
     'Boot-concealed hydraulic pump and fluid reservoir activated by the centre-console toggle switch.',
@@ -924,19 +921,17 @@ export function createQBranchGadgetsRig(
   root.add(shieldPump);
 
   const pumpMotorCap = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.034, 0.034, 0.024, 36),
+    new THREE.CylinderGeometry(0.034, 0.034, 0.024, 32),
     brassMat
   );
   pumpMotorCap.position.set(0, 0.068, 0);
   shieldPump.add(pumpMotorCap);
   shieldPumpComps.push(pumpMotorCap);
 
+  const pumpOutletGeo = new THREE.CylinderGeometry(0.008, 0.008, 0.014, 6);
   for (const hx of [-0.26, 0.26]) {
     const portX = hx * 0.22;
-    const pumpOutlet = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.008, 0.008, 0.014, 6),
-      brassMat
-    );
+    const pumpOutlet = new THREE.Mesh(pumpOutletGeo, brassMat);
     pumpOutlet.rotation.x = Math.PI / 2;
     pumpOutlet.position.set(portX, 0.45, SHIELD_Z + 0.044);
     root.add(pumpOutlet);
@@ -948,7 +943,7 @@ export function createQBranchGadgetsRig(
       new THREE.Vector3(hx, 0.44, SHIELD_Z + 0.036),
     ]);
     const hydLine = new THREE.Mesh(
-      new THREE.TubeGeometry(lineCurve, 28, 0.0045, 14, false),
+      new THREE.TubeGeometry(lineCurve, 24, 0.0045, 12, false),
       rubberPadMat
     );
     root.add(hydLine);
@@ -1143,9 +1138,10 @@ export function createQBranchGadgetsRig(
   }
 
   // Compact twin compressed-air inner pistons tucked cleanly directly under the seat cushion (no oversized launch tray or long protruding rods)
+  const airPistonGeo = new THREE.CylinderGeometry(0.014, 0.016, 0.22, 24);
   for (const rx of [-0.10, 0.10]) {
     const airPiston = register(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.22, 28), chromeMat),
+      new THREE.Mesh(airPistonGeo, chromeMat),
       'Compressed-Air Ejector Seat Piston',
       'Polished Stainless Pneumatic Ram',
       'Compact high-pressure pneumatic piston tucked beneath the passenger bucket seat cushion.',
@@ -1156,9 +1152,10 @@ export function createQBranchGadgetsRig(
   }
 
   // Compact twin floor-mounted compressed-air receiver cylinders anchored beneath the seat
+  const floorTubeGeo = new THREE.CylinderGeometry(0.022, 0.025, 0.18, 28);
   for (const rx of [-0.10, 0.10]) {
     const floorTube = register(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.025, 0.18, 32), gunmetalMat),
+      new THREE.Mesh(floorTubeGeo, gunmetalMat),
       'Compressed-Air Ejector Floor Cylinder',
       'High-Pressure Pneumatic Launch Cylinder',
       'Twin compressed-air launch cylinders anchored to the passenger floor pan.',
@@ -1171,7 +1168,7 @@ export function createQBranchGadgetsRig(
   // Primary Compressed-Air Reservoir Tank, Manifold & Twin Pneumatic Feed Lines under/behind the passenger seat
   const ejectorTankComps: THREE.Mesh[] = [];
   const ejectorAirTank = register(
-    new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.22, 36), gunmetalMat),
+    new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.22, 32), gunmetalMat),
     'Ejector Seat Compressed-Air Reservoir',
     'High-Pressure Pneumatic Accumulator',
     'High-pressure compressed-air tank beneath the passenger seat supplying instant launch thrust (per John Stears).',
@@ -1182,11 +1179,9 @@ export function createQBranchGadgetsRig(
   ejectorAirTank.position.set(passengerSeatBasePos.x, 0.30, passengerSeatBasePos.z - 0.15);
   root.add(ejectorAirTank);
 
+  const tankDomeGeo = new THREE.SphereGeometry(0.042, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.5);
   for (const ey of [-0.11, 0.11]) {
-    const tankDome = new THREE.Mesh(
-      new THREE.SphereGeometry(0.042, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.5),
-      gunmetalMat
-    );
+    const tankDome = new THREE.Mesh(tankDomeGeo, gunmetalMat);
     tankDome.rotation.x = ey < 0 ? Math.PI : 0;
     tankDome.position.set(0, ey, 0);
     ejectorAirTank.add(tankDome);
@@ -1208,7 +1203,7 @@ export function createQBranchGadgetsRig(
       new THREE.Vector3(passengerSeatBasePos.x + rx, 0.30, passengerSeatBasePos.z - 0.04),
     ]);
     const airFeedLine = new THREE.Mesh(
-      new THREE.TubeGeometry(feedCurve, 24, 0.0055, 14, false),
+      new THREE.TubeGeometry(feedCurve, 22, 0.0055, 12, false),
       rubberPadMat
     );
     root.add(airFeedLine);
@@ -1216,16 +1211,14 @@ export function createQBranchGadgetsRig(
   }
 
   // Concealed Pneumatic Roof-Panel Shear-Bolt Actuators (parented to innerFlangeMesh so they remain 100% hidden when roof is closed)
+  const shearActuatorGeo = new THREE.CylinderGeometry(0.007, 0.007, 0.018, 16);
   for (const [lx, lz] of [
     [HATCH_MIN_X + 0.04, HATCH_MIN_Z + 0.08],
     [HATCH_MAX_X - 0.04, HATCH_MIN_Z + 0.08],
     [HATCH_MIN_X + 0.04, HATCH_MAX_Z - 0.08],
     [HATCH_MAX_X - 0.04, HATCH_MAX_Z - 0.08],
   ]) {
-    const shearActuator = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.007, 0.007, 0.018, 20),
-      brassMat
-    );
+    const shearActuator = new THREE.Mesh(shearActuatorGeo, brassMat);
     shearActuator.rotation.z = Math.PI / 2;
     shearActuator.position.set(lx, sampleRoofY(lx, lz) - 0.018, lz);
     innerFlangeMesh.add(shearActuator);
@@ -1391,21 +1384,25 @@ export function createQBranchGadgetsRig(
     root.add(canisterCradle);
 
     const canisterCompanions: THREE.Mesh[] = [canisterCradle];
+    const canGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.22, 32);
+    const rearCapGeo = new THREE.SphereGeometry(0.036, 24, 12);
+    const brassNeckGeo = new THREE.CylinderGeometry(0.012, 0.014, 0.024, 20);
+    const strapGeo = new THREE.TorusGeometry(0.0375, 0.0028, 10, 28);
     for (const offsetX of [-0.044, 0.044]) {
-      const can = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.22, 36), canisterRedMat);
+      const can = new THREE.Mesh(canGeo, canisterRedMat);
       can.rotation.x = Math.PI / 2;
       can.position.set(exCenterX + offsetX, 0.548, -1.78);
       root.add(can);
       canisterCompanions.push(can);
 
       // Hemispherical front/rear canister domes & brass valve caps
-      const rearCap = new THREE.Mesh(new THREE.SphereGeometry(0.036, 32, 16), canisterRedMat);
+      const rearCap = new THREE.Mesh(rearCapGeo, canisterRedMat);
       rearCap.scale.set(1, 1, 0.55);
       rearCap.position.set(exCenterX + offsetX, 0.548, -1.89);
       root.add(rearCap);
       canisterCompanions.push(rearCap);
 
-      const brassNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.024, 24), brassMat);
+      const brassNeck = new THREE.Mesh(brassNeckGeo, brassMat);
       brassNeck.rotation.x = Math.PI / 2;
       brassNeck.position.set(exCenterX + offsetX, 0.548, -1.915);
       root.add(brassNeck);
@@ -1413,7 +1410,7 @@ export function createQBranchGadgetsRig(
 
       // Steel retaining straps clamping the red canisters to the boot cradle
       for (const strapZ of [-1.72, -1.84]) {
-        const strap = new THREE.Mesh(new THREE.TorusGeometry(0.0375, 0.0028, 12, 32), chromeMat);
+        const strap = new THREE.Mesh(strapGeo, chromeMat);
         strap.position.set(exCenterX + offsetX, 0.548, strapZ);
         root.add(strap);
         canisterCompanions.push(strap);
@@ -1421,7 +1418,7 @@ export function createQBranchGadgetsRig(
     }
 
     const brocksDrum = register(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.135, 36), gunmetalMat),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.135, 32), gunmetalMat),
       'Brocks B4 Boot Smoke Canister Housing',
       'Anodized Steel Drum & Twin Pyrotechnic Cylinders',
       'Boot-mounted Brocks B4 smoke canister housing and twin propellant cylinders feeding smoke directly into the exhaust system (Goldfinger, 1964).',
@@ -1440,7 +1437,7 @@ export function createQBranchGadgetsRig(
       new THREE.Vector3(exCenterX, exPipeY + 0.022, -2.138),
     ]);
     const smokeFeedPipe = register(
-      new THREE.Mesh(new THREE.TubeGeometry(smokeFeedCurve, 32, 0.012, 18, false), chromeMat),
+      new THREE.Mesh(new THREE.TubeGeometry(smokeFeedCurve, 28, 0.012, 16, false), chromeMat),
       'Smokescreen Exhaust Feed Conduit',
       'Heat-Shielded Stainless Steel Tubing',
       'High-temperature steel conduit routing dense white smoke from the boot-mounted Brocks B4 housing down into the exhaust Y-manifold.',
@@ -1650,7 +1647,7 @@ export function createQBranchGadgetsRig(
     root.add(oilRackFrame);
 
     const oilPumpCylinder = register(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.145, 40), aluFrameMat),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.145, 32), aluFrameMat),
       'Pressurized Oil Slick Pump Cylinder',
       'Turned Aluminum & Brass Manifold',
       'High-pressure hydraulic accumulator and pump driving slick oil through the braided line to the taillight nozzle.',
@@ -1660,17 +1657,12 @@ export function createQBranchGadgetsRig(
     oilPumpCylinder.position.set(0.564, 0.635, -2.035);
 
     // Front & rear turned gunmetal end-caps + top brass AN-8 outlet fitting on the pump cylinder (local +Y is world +Z)
-    const frontEndCap = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.0255, 0.0255, 0.014, 40),
-      gunmetalMat
-    );
+    const pumpCapGeo = new THREE.CylinderGeometry(0.0255, 0.0255, 0.014, 32);
+    const frontEndCap = new THREE.Mesh(pumpCapGeo, gunmetalMat);
     frontEndCap.position.set(0, 0.068, 0);
     oilPumpCylinder.add(frontEndCap);
 
-    const rearEndCap = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.0255, 0.0255, 0.014, 40),
-      gunmetalMat
-    );
+    const rearEndCap = new THREE.Mesh(pumpCapGeo, gunmetalMat);
     rearEndCap.position.set(0, -0.068, 0);
     oilPumpCylinder.add(rearEndCap);
 
@@ -1698,24 +1690,19 @@ export function createQBranchGadgetsRig(
       new THREE.Vector3(0.564, 0.770, -2.088),
     ]);
     const oilHose = register(
-      new THREE.Mesh(new THREE.TubeGeometry(hoseCurve, 40, 0.0082, 20, false), rubberPadMat),
+      new THREE.Mesh(new THREE.TubeGeometry(hoseCurve, 32, 0.0082, 16, false), rubberPadMat),
       'High-Pressure Oil Feed Hose',
       'Reinforced Braided Hydraulic Line',
       'Pressurized hydraulic feed line with swaged brass ferrules connecting the pump cylinder to the upper nozzle manifold.',
       oilUnitSemanticDir
     );
     // Swaged chrome hose ferrules sealing both ends of the tube so there is zero open geometry
-    const ferruleLower = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.0102, 0.0102, 0.016, 24),
-      chromeMat
-    );
+    const ferruleGeo = new THREE.CylinderGeometry(0.0102, 0.0102, 0.016, 20);
+    const ferruleLower = new THREE.Mesh(ferruleGeo, chromeMat);
     ferruleLower.position.set(0.564, 0.680, -1.983);
     oilHose.add(ferruleLower);
 
-    const ferruleUpper = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.0102, 0.0102, 0.016, 24),
-      chromeMat
-    );
+    const ferruleUpper = new THREE.Mesh(ferruleGeo, chromeMat);
     ferruleUpper.rotation.x = Math.PI / 2;
     ferruleUpper.position.set(0.564, 0.770, -2.085);
     oilHose.add(ferruleUpper);
@@ -1735,7 +1722,7 @@ export function createQBranchGadgetsRig(
 
     const oilResComps: THREE.Mesh[] = [];
     const oilReservoirTank = register(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.054, 0.20, 40), gunmetalMat),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.054, 0.20, 32), gunmetalMat),
       'Boot Pressurized Oil Reservoir Tank',
       'Welded Steel Sump Drum',
       'Large boot-mounted oil slick reservoir tank pressurized by twin nitrogen propellant cylinders.',
@@ -1746,11 +1733,9 @@ export function createQBranchGadgetsRig(
     oilReservoirTank.position.set(0.235, 0.475, -1.90);
     root.add(oilReservoirTank);
 
+    const resDomeGeo = new THREE.SphereGeometry(0.054, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.5);
     for (const ey of [-0.10, 0.10]) {
-      const dome = new THREE.Mesh(
-        new THREE.SphereGeometry(0.054, 36, 18, 0, Math.PI * 2, 0, Math.PI * 0.5),
-        gunmetalMat
-      );
+      const dome = new THREE.Mesh(resDomeGeo, gunmetalMat);
       dome.rotation.x = ey < 0 ? Math.PI : 0;
       dome.position.set(0, ey, 0);
       oilReservoirTank.add(dome);
@@ -1758,7 +1743,7 @@ export function createQBranchGadgetsRig(
     }
 
     const fillerCap = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.014, 0.014, 0.016, 24),
+      new THREE.CylinderGeometry(0.014, 0.014, 0.016, 20),
       brassMat
     );
     fillerCap.rotation.x = -Math.PI / 2;
@@ -1792,14 +1777,14 @@ export function createQBranchGadgetsRig(
       new THREE.Vector3(0.564, 0.635, -1.954),
     ]);
     const resToPumpHose = new THREE.Mesh(
-      new THREE.TubeGeometry(resToPumpCurve, 36, 0.0072, 16, false),
+      new THREE.TubeGeometry(resToPumpCurve, 32, 0.0072, 14, false),
       rubberPadMat
     );
     root.add(resToPumpHose);
     oilResComps.push(resToPumpHose);
 
     const pumpInletFerrule = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.0092, 0.0092, 0.014, 24),
+      new THREE.CylinderGeometry(0.0092, 0.0092, 0.014, 20),
       chromeMat
     );
     pumpInletFerrule.rotation.x = Math.PI / 2;
@@ -1809,8 +1794,9 @@ export function createQBranchGadgetsRig(
 
     // Twin Red Nitrogen Propellant Cylinders mounted cleanly on top of the oil reservoir rack (no overlap with Brocks B4)
     const propComps: THREE.Mesh[] = [];
+    const propCylGeo = new THREE.CylinderGeometry(0.020, 0.020, 0.15, 28);
     const propPrimary = register(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.020, 0.15, 36), tankRedMat),
+      new THREE.Mesh(propCylGeo, tankRedMat),
       'Twin Nitrogen Propellant Cylinders',
       'High-Pressure Red N₂ Bottles',
       'Twin compressed-nitrogen cylinders providing instant discharge pressure to the boot oil reservoir.',
@@ -1821,31 +1807,24 @@ export function createQBranchGadgetsRig(
     propPrimary.position.set(0.212, 0.558, -1.90);
     root.add(propPrimary);
 
-    const propSecondary = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.020, 0.020, 0.15, 36),
-      tankRedMat
-    );
+    const propSecondary = new THREE.Mesh(propCylGeo, tankRedMat);
     propSecondary.rotation.x = Math.PI / 2;
     propSecondary.position.set(0.260, 0.558, -1.90);
     root.add(propSecondary);
     propComps.push(propSecondary);
 
+    const propDomeGeo = new THREE.SphereGeometry(0.020, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.5);
+    const propStrapGeo = new THREE.TorusGeometry(0.021, 0.0022, 10, 24);
     for (const cyl of [propPrimary, propSecondary]) {
       for (const ey of [-0.075, 0.075]) {
-        const propDome = new THREE.Mesh(
-          new THREE.SphereGeometry(0.020, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.5),
-          tankRedMat
-        );
+        const propDome = new THREE.Mesh(propDomeGeo, tankRedMat);
         propDome.rotation.x = ey < 0 ? Math.PI : 0;
         propDome.position.set(0, ey, 0);
         cyl.add(propDome);
         propComps.push(propDome);
       }
       for (const sy of [-0.045, 0.045]) {
-        const propStrap = new THREE.Mesh(
-          new THREE.TorusGeometry(0.021, 0.0022, 12, 32),
-          chromeMat
-        );
+        const propStrap = new THREE.Mesh(propStrapGeo, chromeMat);
         propStrap.rotation.x = Math.PI / 2;
         propStrap.position.set(0, sy, 0);
         cyl.add(propStrap);
@@ -1853,11 +1832,9 @@ export function createQBranchGadgetsRig(
       }
     }
 
+    const regValveGeo = new THREE.CylinderGeometry(0.0085, 0.010, 0.022, 20);
     for (const px of [0.212, 0.260]) {
-      const regValve = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.0085, 0.010, 0.022, 24),
-        brassMat
-      );
+      const regValve = new THREE.Mesh(regValveGeo, brassMat);
       regValve.rotation.x = Math.PI / 2;
       regValve.position.set(px, 0.558, -2.002);
       root.add(regValve);
@@ -1865,7 +1842,7 @@ export function createQBranchGadgetsRig(
     }
 
     const propTeeBar = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.0045, 0.0045, 0.054, 20),
+      new THREE.CylinderGeometry(0.0045, 0.0045, 0.054, 16),
       brassMat
     );
     propTeeBar.rotation.z = Math.PI / 2;
@@ -1879,7 +1856,7 @@ export function createQBranchGadgetsRig(
       new THREE.Vector3(0.235, 0.529, -1.985),
     ]);
     const propFeedLine = new THREE.Mesh(
-      new THREE.TubeGeometry(propFeedCurve, 28, 0.0045, 14, false),
+      new THREE.TubeGeometry(propFeedCurve, 24, 0.0045, 12, false),
       brassMat
     );
     root.add(propFeedLine);
@@ -2017,7 +1994,7 @@ export function createQBranchGadgetsRig(
     // Compressed-Air Launch Cylinder & Pneumatic Valve feeding the caltrop chutes
     const airLaunchComps: THREE.Mesh[] = [];
     const caltropAirCylinder = register(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.030, 0.17, 36), tankBlueGreyMat),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.030, 0.17, 32), tankBlueGreyMat),
       'Caltrop Compressed-Air Cylinder',
       'High-Pressure Pneumatic Tank',
       'Compressed-air cylinder connected to the caltrop chamber to propel spikes cleanly onto the road.',
@@ -2028,11 +2005,9 @@ export function createQBranchGadgetsRig(
     caltropAirCylinder.position.set(-0.465, 0.56, -1.92);
     root.add(caltropAirCylinder);
 
+    const airDomeGeo = new THREE.SphereGeometry(0.030, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.5);
     for (const ey of [-0.085, 0.085]) {
-      const airDome = new THREE.Mesh(
-        new THREE.SphereGeometry(0.030, 32, 16, 0, Math.PI * 2, 0, Math.PI * 0.5),
-        tankBlueGreyMat
-      );
+      const airDome = new THREE.Mesh(airDomeGeo, tankBlueGreyMat);
       airDome.rotation.x = ey < 0 ? Math.PI : 0;
       airDome.position.set(0, ey, 0);
       caltropAirCylinder.add(airDome);
@@ -2040,7 +2015,7 @@ export function createQBranchGadgetsRig(
     }
 
     const airRegulator = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.011, 0.013, 0.026, 24),
+      new THREE.CylinderGeometry(0.011, 0.013, 0.026, 20),
       brassMat
     );
     airRegulator.rotation.x = Math.PI / 2;
@@ -2054,7 +2029,7 @@ export function createQBranchGadgetsRig(
       new THREE.Vector3(-0.585, 0.675, -2.075),
     ]);
     const caltropAirLine = new THREE.Mesh(
-      new THREE.TubeGeometry(airLineCurve, 28, 0.0052, 14, false),
+      new THREE.TubeGeometry(airLineCurve, 24, 0.0052, 12, false),
       rubberPadMat
     );
     root.add(caltropAirLine);
@@ -2062,7 +2037,7 @@ export function createQBranchGadgetsRig(
 
     // Pneumatic Pusher Ram & Breech Manifold behind the twin launch chutes
     const pusherRam = register(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.055, 28), brassMat),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.055, 24), brassMat),
       'Caltrop Pneumatic Breech Valve',
       'Solenoid Air-Blast Manifold',
       'High-speed pneumatic valve and pusher piston firing caltrops out of the twin taillight chutes.',
