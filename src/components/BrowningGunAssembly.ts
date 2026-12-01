@@ -8,7 +8,6 @@ export interface GunRig {
   gunCarriage: THREE.Group;
   barrelGroup: THREE.Group;
   muzzleFlash: THREE.Mesh;
-  muzzleLight: THREE.PointLight;
   /** Child meshes registered for raycasting, explode, and inspector */
   subParts: Array<{
     mesh: THREE.Mesh;
@@ -326,7 +325,8 @@ export function createBrowningGunRig(
   muzzle.position.set(0, 0.0, 0.195 * s);
   barrelGroup.add(muzzle);
 
-  // Muzzle Flash Star & Dynamic PointLight (hidden unless firing)
+  // Muzzle Flash Star & Inner Core Halo (hidden unless firing; uses additive meshes instead of a PointLight
+  // so toggling gunCarriage.visible during Exploded View / Intro A never changes NUM_POINT_LIGHTS or triggers a 230-material shader recompile)
   const flashGeo = new THREE.ConeGeometry(0.026 * s, 0.11 * s, 8);
   flashGeo.rotateX(Math.PI / 2);
   const flashMat = new THREE.MeshBasicMaterial({
@@ -339,11 +339,18 @@ export function createBrowningGunRig(
   const muzzleFlash = new THREE.Mesh(flashGeo, flashMat);
   muzzleFlash.position.set(0, 0.0, 0.255 * s);
   muzzleFlash.visible = false;
-  barrelGroup.add(muzzleFlash);
 
-  const muzzleLight = new THREE.PointLight(0xffaa33, 0, 1.4);
-  muzzleLight.position.set(0, 0.0, 0.23 * s);
-  barrelGroup.add(muzzleLight);
+  const haloGeo = new THREE.SphereGeometry(0.036 * s, 10, 10);
+  const haloMat = new THREE.MeshBasicMaterial({
+    color: 0xff9e3b,
+    transparent: true,
+    opacity: 0.55,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const muzzleHalo = new THREE.Mesh(haloGeo, haloMat);
+  muzzleFlash.add(muzzleHalo);
+  barrelGroup.add(muzzleFlash);
 
   return {
     side,
@@ -353,7 +360,6 @@ export function createBrowningGunRig(
     gunCarriage,
     barrelGroup,
     muzzleFlash,
-    muzzleLight,
     subParts,
   };
 }
@@ -398,11 +404,9 @@ export function updateBrowningGunRig(
       0.7 + Math.random() * 0.7
     );
     rig.muzzleFlash.rotation.z = elapsedSec * 25;
-    rig.muzzleLight.intensity = flashOn ? 4.5 : 0.4;
     rig.barrelGroup.position.z = flashOn ? -0.014 : 0;
   } else {
     rig.muzzleFlash.visible = false;
-    rig.muzzleLight.intensity = 0;
     rig.barrelGroup.position.z = 0;
   }
 }

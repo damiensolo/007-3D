@@ -765,6 +765,8 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     // 2) Skips shadowPlane, enclosed cockpit switches, and occluded interior cabin meshes during the reflection pass (~50% fewer draw calls).
     const interiorReflectionSkipMeshes: THREE.Mesh[] = [];
     const savedVis: boolean[] = [];
+    let activeExplodeAmount = 0;
+    let forceFullReflectionWarmup = false;
     const origFloorBeforeRender = studioFloor.onBeforeRender;
     studioFloor.onBeforeRender = (
       rendererInst,
@@ -789,9 +791,15 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
       crimsonAccentLight.intensity = 0;
       hemiLight.intensity = Math.max(savedHemi, 0.82);
       shadowPlane.visible = false;
-      if (cabinRoot) cabinRoot.visible = false;
+      if (cabinRoot && !forceFullReflectionWarmup) cabinRoot.visible = false;
 
-      const skipInterior = explodeRef.current < 0.02 && !leftDoorOpenRef.current && !rightDoorOpenRef.current && !hoodOpenRef.current;
+      const skipInterior =
+        !forceFullReflectionWarmup &&
+        activeExplodeAmount < 0.02 &&
+        explodeRef.current < 0.02 &&
+        !leftDoorOpenRef.current &&
+        !rightDoorOpenRef.current &&
+        !hoodOpenRef.current;
       if (skipInterior) {
         for (let i = 0; i < interiorReflectionSkipMeshes.length; i++) {
           const m = interiorReflectionSkipMeshes[i];
@@ -841,16 +849,38 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     // Load DB5 GLB
     const loader = new GLTFLoader();
     let disposed = false;
+    const yieldFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+    const computeFastMeshBox = (mesh: THREE.Mesh, outBox = new THREE.Box3()): THREE.Box3 => {
+      if (!mesh.geometry.boundingBox) {
+        mesh.geometry.computeBoundingBox();
+      }
+      return mesh.geometry.boundingBox
+        ? outBox.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld)
+        : outBox.setFromObject(mesh);
+    };
+
+    const computeFastWorldBox = (target: THREE.Object3D, outBox = new THREE.Box3()): THREE.Box3 => {
+      outBox.makeEmpty();
+      const tmpBox = new THREE.Box3();
+      target.traverse((node) => {
+        if (node instanceof THREE.Mesh && node.geometry) {
+          outBox.union(computeFastMeshBox(node, tmpBox));
+        }
+      });
+      return outBox;
+    };
 
     loader.load(
       '/models/db5.glb',
-      (gltf) => {
+      async (gltf) => {
         if (disposed) return;
 
         const root = gltf.scene;
 
-        // Compute raw bounding box & normalize scale
-        const rawBox = new THREE.Box3().setFromObject(root);
+        // Compute raw bounding box & normalize scale using 8-corner local AABB transforms
+        root.updateMatrixWorld(true);
+        const rawBox = computeFastWorldBox(root);
         const rawSize = new THREE.Vector3();
         rawBox.getSize(rawSize);
         const maxDim = Math.max(rawSize.x, rawSize.y, rawSize.z) || 1;
@@ -864,17 +894,21 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           root.updateMatrixWorld(true);
         }
 
-        // Verify front/rear orientation using hood vs trunk Z
+        // Verify front/rear orientation using hood vs trunk Z (only measure hood & trunk meshes!)
         let hoodZ = 0;
         let trunkZ = 0;
+        const orientTmpBox = new THREE.Box3();
+        const orientTmpCenter = new THREE.Vector3();
         root.traverse((obj) => {
           if (obj instanceof THREE.Mesh) {
             const name = obj.name.toLowerCase();
-            const box = new THREE.Box3().setFromObject(obj);
-            const c = new THREE.Vector3();
-            box.getCenter(c);
-            if (name.includes('hood') && hoodZ === 0) hoodZ = c.z;
-            if (name.includes('trunk') && trunkZ === 0) trunkZ = c.z;
+            const isHood = hoodZ === 0 && name.includes('hood');
+            const isTrunk = trunkZ === 0 && name.includes('trunk');
+            if (isHood || isTrunk) {
+              computeFastMeshBox(obj, orientTmpBox).getCenter(orientTmpCenter);
+              if (isHood) hoodZ = orientTmpCenter.z;
+              if (isTrunk) trunkZ = orientTmpCenter.z;
+            }
           }
         });
         if (hoodZ < trunkZ) {
@@ -883,7 +917,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
         }
 
         // Center horizontally at (0,0) and sit tires flush on y = 0.0
-        const alignedBox = new THREE.Box3().setFromObject(root);
+        const alignedBox = computeFastWorldBox(root);
         const alignedCenter = new THREE.Vector3();
         alignedBox.getCenter(alignedCenter);
         root.position.x -= alignedCenter.x;
@@ -894,7 +928,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
         scene.add(root);
 
         // Final car center for radial fallback
-        const carBox = new THREE.Box3().setFromObject(root);
+        const carBox = computeFastWorldBox(root);
         const carCenter = new THREE.Vector3();
         carBox.getCenter(carCenter);
 
@@ -986,10 +1020,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           obj.material = Array.isArray(obj.material) ? clonedMats : clonedMats[0];
 
           // Compute mesh world center & local AABB for fast raycast rejection
-          if (!obj.geometry.boundingBox) {
-            obj.geometry.computeBoundingBox();
-          }
-          const meshBox = new THREE.Box3().setFromObject(obj);
+          const meshBox = computeFastMeshBox(obj);
           const meshCenter = new THREE.Vector3();
           meshBox.getCenter(meshCenter);
 
@@ -1049,6 +1080,10 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           });
         });
 
+        if (onLoadProgressRef.current) onLoadProgressRef.current(76);
+        await yieldFrame();
+        if (disposed) return;
+
           const leftRig = createBrowningGunRig('left', leftIndCenter, portRadius);
           const rightRig = createBrowningGunRig('right', rightIndCenter, portRadius);
           scene.add(leftRig.root);
@@ -1063,7 +1098,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
               const clonedMats = rawMats.map((m) => m.clone());
               sub.mesh.material = Array.isArray(sub.mesh.material) ? clonedMats : clonedMats[0];
 
-              const meshBox = new THREE.Box3().setFromObject(sub.mesh);
+              const meshBox = computeFastMeshBox(sub.mesh);
               const meshCenter = new THREE.Vector3();
               meshBox.getCenter(meshCenter);
 
@@ -1185,7 +1220,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
               const clonedMats = rawMats.map((m) => m.clone());
               sub.mesh.material = Array.isArray(sub.mesh.material) ? clonedMats : clonedMats[0];
 
-              const meshBox = new THREE.Box3().setFromObject(sub.mesh);
+              const meshBox = computeFastMeshBox(sub.mesh);
               const meshCenter = new THREE.Vector3();
               meshBox.getCenter(meshCenter);
 
@@ -1255,6 +1290,10 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           };
 
           registerProceduralSubParts(cabinRig.root.name, 'qbranch_cockpit', cabinRig.subParts);
+
+          if (onLoadProgressRef.current) onLoadProgressRef.current(83);
+          await yieldFrame();
+          if (disposed) return;
 
           // 3. Q-Branch Exterior Gadgets (sample exact SK_Trunk_101 contour, split articulated rear taillights,
           //    extract the jettisonable passenger roof panel + passenger ejector seat, and extract the rear wheel knock-off spinners)
@@ -1348,18 +1387,22 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
               uv: THREE.Vector2;
             }
 
-            // Pre-compute world Y for all vertices once so triangles below minY (95%+ of SM_Body_101) skip full readVert allocation
+            // Pre-compute world X, Y, Z for all vertices once so triangles outside the roof cutout bounds skip full readVert allocation
             const vCount = posAttr.count;
+            const worldX = new Float32Array(vCount);
             const worldY = new Float32Array(vCount);
+            const worldZ = new Float32Array(vCount);
             for (let vi = 0; vi < vCount; vi++) {
               const lx = posAttr.getX(vi);
               const ly = posAttr.getY(vi);
               const lz = posAttr.getZ(vi);
+              worldX[vi] = me[0] * lx + me[4] * ly + me[8] * lz + me[12];
               worldY[vi] = me[1] * lx + me[5] * ly + me[9] * lz + me[13];
+              worldZ[vi] = me[2] * lx + me[6] * ly + me[10] * lz + me[14];
             }
 
             const readVert = (vi: number): ClipVert => ({
-              pos: new THREE.Vector3().fromBufferAttribute(posAttr, vi).applyMatrix4(wm),
+              pos: new THREE.Vector3(worldX[vi], worldY[vi], worldZ[vi]),
               norm: normAttr
                 ? new THREE.Vector3().fromBufferAttribute(normAttr, vi).applyMatrix3(normalMat).normalize()
                 : new THREE.Vector3(0, 1, 0),
@@ -1472,11 +1515,21 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
             };
 
             const passthroughOrigTris: Array<[number, number, number]> = [];
+            const padXMin = minX - 0.11;
+            const padXMax = maxX + 0.11;
+            const padZMin = minZ - 0.11;
+            const padZMax = maxZ + 0.11;
             for (let t = 0; t < triCount; t++) {
               const i0 = geo.index ? geo.index.getX(t * 3) : t * 3;
               const i1 = geo.index ? geo.index.getX(t * 3 + 1) : t * 3 + 1;
               const i2 = geo.index ? geo.index.getX(t * 3 + 2) : t * 3 + 2;
-              if ((worldY[i0] + worldY[i1] + worldY[i2]) / 3 < minY) {
+              if (
+                (worldY[i0] + worldY[i1] + worldY[i2]) / 3 < minY ||
+                (worldX[i0] < padXMin && worldX[i1] < padXMin && worldX[i2] < padXMin) ||
+                (worldX[i0] > padXMax && worldX[i1] > padXMax && worldX[i2] > padXMax) ||
+                (worldZ[i0] < padZMin && worldZ[i1] < padZMin && worldZ[i2] < padZMin) ||
+                (worldZ[i0] > padZMax && worldZ[i1] > padZMax && worldZ[i2] > padZMax)
+              ) {
                 passthroughOrigTris.push([i0, i1, i2]);
                 continue;
               }
@@ -1949,6 +2002,10 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
             geo.computeBoundingSphere();
           }
 
+          if (onLoadProgressRef.current) onLoadProgressRef.current(89);
+          await yieldFrame();
+          if (disposed) return;
+
           // Extract the original 3-eared Borrani knock-off spinners from the rear wire wheels (Ani_Wheel_BL44 & Ani_Disc_Scale_BR6)
           // while leaving the inner splined wheel hub barrel (Comp 63/64) and all 72 wire spokes attached to the wheel!
           const leftSpinnerPivotPos = new THREE.Vector3(0.8175, 0.3582, -1.0177);
@@ -1964,64 +2021,95 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
             if (!posAttr) continue;
 
             rimMesh.updateMatrixWorld(true);
+            const rme = rimMesh.matrixWorld.elements;
             const normalMat = new THREE.Matrix3().getNormalMatrix(rimMesh.matrixWorld);
             const vCount = posAttr.count;
-            const worldPts: THREE.Vector3[] = new Array(vCount);
+            // Only vertices with |x| >= 0.8165 && r < 0.095 can belong to the outer knock-off spinner component.
+            // Pre-filter vertices in a flat typed array and only weld candidate vertices at |x| >= 0.8160 && r < 0.096 (~350 verts instead of 25,000)
+            const vEligible = new Uint8Array(vCount);
+            const candWx = new Float32Array(vCount);
+            const candWy = new Float32Array(vCount);
+            const candWz = new Float32Array(vCount);
             const weldMap = new Map<string, number[]>();
             for (let vi = 0; vi < vCount; vi++) {
-              const p = new THREE.Vector3().fromBufferAttribute(posAttr, vi).applyMatrix4(rimMesh.matrixWorld);
-              worldPts[vi] = p;
-              const key = `${Math.round(p.x * 10000)},${Math.round(p.y * 10000)},${Math.round(p.z * 10000)}`;
+              const lx = posAttr.getX(vi);
+              const ly = posAttr.getY(vi);
+              const lz = posAttr.getZ(vi);
+              const wx = rme[0] * lx + rme[4] * ly + rme[8] * lz + rme[12];
+              const absX = Math.abs(wx);
+              if (absX < 0.8160) continue;
+              const wy = rme[1] * lx + rme[5] * ly + rme[9] * lz + rme[13];
+              const wz = rme[2] * lx + rme[6] * ly + rme[10] * lz + rme[14];
+              const r = Math.hypot(wy - 0.3583, wz - -1.0179);
+              if (r >= 0.096) continue;
+              candWx[vi] = wx;
+              candWy[vi] = wy;
+              candWz[vi] = wz;
+              vEligible[vi] = absX >= 0.8165 && r < 0.095 ? 1 : 2;
+              const key = `${Math.round(wx * 10000)},${Math.round(wy * 10000)},${Math.round(wz * 10000)}`;
               const bucket = weldMap.get(key);
               if (bucket) bucket.push(vi);
               else weldMap.set(key, [vi]);
             }
 
-            const adj: number[][] = Array.from({ length: vCount }, () => []);
+            const adj = new Map<number, number[]>();
+            const addEdge = (a: number, b: number) => {
+              let listA = adj.get(a);
+              if (!listA) {
+                listA = [];
+                adj.set(a, listA);
+              }
+              listA.push(b);
+            };
             for (const bucket of weldMap.values()) {
               for (let i = 1; i < bucket.length; i++) {
-                adj[bucket[0]].push(bucket[i]);
-                adj[bucket[i]].push(bucket[0]);
+                addEdge(bucket[0], bucket[i]);
+                addEdge(bucket[i], bucket[0]);
               }
             }
 
+            // Any candidate vertex connected by a triangle to a non-eligible vertex (vEligible !== 1) is disqualified
+            const disqualified = new Uint8Array(vCount);
             const triCount = geo.index ? geo.index.count / 3 : posAttr.count / 3;
             for (let t = 0; t < triCount; t++) {
               const i0 = geo.index ? geo.index.getX(t * 3) : t * 3;
               const i1 = geo.index ? geo.index.getX(t * 3 + 1) : t * 3 + 1;
               const i2 = geo.index ? geo.index.getX(t * 3 + 2) : t * 3 + 2;
-              adj[i0].push(i1, i2);
-              adj[i1].push(i0, i2);
-              adj[i2].push(i0, i1);
+              const e0 = vEligible[i0] === 1;
+              const e1 = vEligible[i1] === 1;
+              const e2 = vEligible[i2] === 1;
+              if (!e0 && !e1 && !e2) continue;
+              if (e0 && e1 && e2) {
+                addEdge(i0, i1);
+                addEdge(i1, i0);
+                addEdge(i1, i2);
+                addEdge(i2, i1);
+                addEdge(i2, i0);
+                addEdge(i0, i2);
+              } else {
+                if (e0) disqualified[i0] = 1;
+                if (e1) disqualified[i1] = 1;
+                if (e2) disqualified[i2] = 1;
+              }
             }
-
-            const compId = new Int32Array(vCount).fill(-1);
-            const compIsOuterSpinner: boolean[] = [];
-            let cIdx = 0;
             for (let vi = 0; vi < vCount; vi++) {
-              if (compId[vi] !== -1) continue;
-              const queue = [vi];
-              compId[vi] = cIdx;
-              let minAbsX = Infinity;
-              let maxR = 0;
-              for (let h = 0; h < queue.length; h++) {
-                const u = queue[h];
-                const p = worldPts[u];
-                const absX = Math.abs(p.x);
-                if (absX < minAbsX) minAbsX = absX;
-                const r = Math.hypot(p.y - 0.3583, p.z - -1.0179);
-                if (r > maxR) maxR = r;
-                for (const w of adj[u]) {
-                  if (compId[w] === -1) {
-                    compId[w] = cIdx;
-                    queue.push(w);
-                  }
+              if (vEligible[vi] === 2) disqualified[vi] = 1;
+            }
+            // Flood-fill disqualification across welded/adjacent candidate vertices
+            const dqQueue: number[] = [];
+            for (const vi of adj.keys()) {
+              if (disqualified[vi]) dqQueue.push(vi);
+            }
+            for (let h = 0; h < dqQueue.length; h++) {
+              const u = dqQueue[h];
+              const neighbors = adj.get(u);
+              if (!neighbors) continue;
+              for (const w of neighbors) {
+                if (!disqualified[w]) {
+                  disqualified[w] = 1;
+                  dqQueue.push(w);
                 }
               }
-              // The outer 3-eared knock-off spinner & center cap emblem have all vertices at |x| >= 0.8165 and maxR < 0.09,
-              // while the inner wheel hub barrel extends inward to |x| = 0.7295 and stays bolted to the wheel!
-              compIsOuterSpinner.push(minAbsX >= 0.8165 && maxR < 0.095);
-              cIdx++;
             }
 
             const isLeftWheel = rimMesh.name.toLowerCase().includes('bl44');
@@ -2033,7 +2121,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
               const i0 = geo.index ? geo.index.getX(t * 3) : t * 3;
               const i1 = geo.index ? geo.index.getX(t * 3 + 1) : t * 3 + 1;
               const i2 = geo.index ? geo.index.getX(t * 3 + 2) : t * 3 + 2;
-              if (compIsOuterSpinner[compId[i0]]) {
+              if (vEligible[i0] === 1 && !disqualified[i0]) {
                 spinnerTris.push([i0, i1, i2]);
               } else {
                 keptRimIdx.push(i0, i1, i2);
@@ -2045,7 +2133,6 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
               const outPos = new Float32Array(spinnerTris.length * 9);
               const outNorm = normAttr ? new Float32Array(spinnerTris.length * 9) : null;
               const outUv = uvAttr ? new Float32Array(spinnerTris.length * 6) : null;
-              const vTmp = new THREE.Vector3();
               const nTmp = new THREE.Vector3();
               let pIdx = 0;
               let uIdx = 0;
@@ -2054,10 +2141,9 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
                   ? [tri[0], tri[2], tri[1]]
                   : tri;
                 for (const vi of ordered) {
-                  vTmp.copy(worldPts[vi]).sub(pivotPos);
-                  outPos[pIdx] = vTmp.x;
-                  outPos[pIdx + 1] = vTmp.y;
-                  outPos[pIdx + 2] = vTmp.z;
+                  outPos[pIdx] = candWx[vi] - pivotPos.x;
+                  outPos[pIdx + 1] = candWy[vi] - pivotPos.y;
+                  outPos[pIdx + 2] = candWz[vi] - pivotPos.z;
                   if (outNorm && normAttr) {
                     nTmp.fromBufferAttribute(normAttr, vi).applyMatrix3(normalMat).normalize();
                     outNorm[pIdx] = nTmp.x;
@@ -2167,6 +2253,18 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
               part.basePosition.copy(part.mesh.position);
               part.mesh.userData.panelToggle = 'hood';
             }
+            // Pre-initialize material userData so hover/selection/xray never lazy-clones during animation
+            for (const mat of part.originalMaterials) {
+              if (
+                (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial) &&
+                mat.userData.origOpacity === undefined
+              ) {
+                mat.userData.origOpacity = mat.opacity;
+                mat.userData.origTransparent = mat.transparent;
+                mat.userData.origEmissive = mat.emissive ? mat.emissive.clone() : new THREE.Color(0x000000);
+                mat.userData.origEmissiveIntensity = mat.emissiveIntensity ?? 1;
+              }
+            }
           }
 
           // Snap initial studio lighting & floor colors to active FilmLookMode before compiling/warming up
@@ -2217,63 +2315,76 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           pickableMeshesRef.current = internalParts.map((p) => p.mesh);
 
           if (onLoadProgressRef.current) {
-            onLoadProgressRef.current(92);
+            onLoadProgressRef.current(93);
           }
+          await yieldFrame();
+          if (disposed) return;
 
-          // Pre-compile WebGL shaders & warm up GPU VBOs/Reflector/shadowMap across front, rear, and Intro start views
-          // while the preloader is still visible, then start animate() after React commits onPartsLoaded.
-          const warmupAndNotify = () => {
-            if (disposed) return;
-            applyInitialIntroCamera();
-            renderer.shadowMap.needsUpdate = true;
-            renderer.compile(scene, camera);
-            let warmupStep = 0;
-            const stepWarmup = () => {
-              if (disposed) return;
-              if (warmupStep === 0) {
-                camera.position.set(4.2, 2.0, 4.6);
-                controls.target.set(0, 0.65, 0);
-                controls.update();
-                renderer.render(scene, camera);
-                if (onLoadProgressRef.current) onLoadProgressRef.current(95);
-              } else if (warmupStep === 1) {
-                camera.position.set(-4.2, 1.8, -4.6);
-                controls.target.set(0, 0.65, 0);
-                controls.update();
-                renderer.render(scene, camera);
-                if (onLoadProgressRef.current) onLoadProgressRef.current(98);
-              } else if (warmupStep === 2) {
-                applyInitialIntroCamera();
-                renderer.shadowMap.needsUpdate = true;
-                renderer.render(scene, camera);
-                if (onLoadProgressRef.current) onLoadProgressRef.current(100);
-              }
-              warmupStep += 1;
-              if (warmupStep < 3) {
-                requestAnimationFrame(stepWarmup);
-                return;
-              }
-              onPartsLoaded(
-                internalParts.map(({ mesh: _m, basePosition: _b, explodeOffset: _e, originalMaterials: _o, ...rest }) => rest)
-              );
-              // Start the live animation clock on the next frame AFTER React finishes committing onPartsLoaded
-              requestAnimationFrame(() => {
-                if (disposed) return;
-                clock.start();
-                introTimer = 0;
-                prevIntroActive = introActiveRef.current;
-                prevIntroNonce = introReplayNonceRef.current;
-                animate();
-              });
-            };
-            requestAnimationFrame(stepWarmup);
+          // Stage 5A: Temporarily expose all initially-hidden & exploded-only meshes (gunCarriage, muzzleFlash, roof trim,
+          // tyre slasher shafts, oil linkage arms, and interior reflection meshes) so renderer.compile + warmup frame 0
+          // upload 100% of VBOs and shader programs before Intro A ever starts.
+          const toggleHiddenMeshesForWarmup = (show: boolean) => {
+            forceFullReflectionWarmup = show;
+            for (const rig of gunRigsRef.current) {
+              rig.gunCarriage.visible = show;
+              rig.muzzleFlash.visible = show;
+            }
+            gadgetsRig.outerBevelMesh.visible = show;
+            gadgetsRig.innerFlangeMesh.visible = show;
+            gadgetsRig.roofSealMesh.visible = show;
+            gadgetsRig.panelSkirtMesh.visible = show;
+            for (const unit of gadgetsRig.tyreSlasherUnits) {
+              unit.stage1Sleeve.visible = show;
+              unit.stage2Shaft.visible = show;
+            }
+            for (const arm of gadgetsRig.leftOilArms) {
+              arm.visible = show;
+            }
           };
-          requestAnimationFrame(warmupAndNotify);
+
+          toggleHiddenMeshesForWarmup(true);
+          camera.position.set(4.2, 2.0, 4.6);
+          controls.target.set(0, 0.65, 0);
+          controls.update();
+          renderer.shadowMap.needsUpdate = true;
+          renderer.compile(scene, camera);
+          renderer.render(scene, camera);
+          toggleHiddenMeshesForWarmup(false);
+
+          if (onLoadProgressRef.current) onLoadProgressRef.current(97);
+          await yieldFrame();
+          if (disposed) return;
+
+          // Stage 5B: Render rear-3/4 and exact initial Intro pose with stowed visibility restored
+          camera.position.set(-4.2, 1.8, -4.6);
+          controls.target.set(0, 0.65, 0);
+          controls.update();
+          renderer.render(scene, camera);
+
+          applyInitialIntroCamera();
+          renderer.shadowMap.needsUpdate = true;
+          renderer.render(scene, camera);
+          if (onLoadProgressRef.current) onLoadProgressRef.current(100);
+          await yieldFrame();
+          if (disposed) return;
+
+          onPartsLoaded(
+            internalParts.map(({ mesh: _m, basePosition: _b, explodeOffset: _e, originalMaterials: _o, ...rest }) => rest)
+          );
+          // Start the live animation clock on the next frame AFTER React finishes committing onPartsLoaded
+          requestAnimationFrame(() => {
+            if (disposed) return;
+            clock.start();
+            introTimer = 0;
+            prevIntroActive = introActiveRef.current;
+            prevIntroNonce = introReplayNonceRef.current;
+            animate();
+          });
         },
         (xhr) => {
           if (disposed) return;
           if (xhr.total > 0 && onLoadProgressRef.current) {
-            onLoadProgressRef.current(Math.min(88, Math.round((xhr.loaded / xhr.total) * 88)));
+            onLoadProgressRef.current(Math.min(68, Math.round((xhr.loaded / xhr.total) * 68)));
           }
         },
         (err) => {
@@ -2481,26 +2592,28 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           const smootherstep = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
 
           if (mode === 'explode') {
-            // Option A (5.4s): Continuous quintic-eased spherical orbit from Side Profile -> Front-3/4 Hero
-            // with a generous, smooth Exploded View expansion, hold, and precision reassembly
-            const camP = smootherstep(THREE.MathUtils.clamp(introTimer / 5.4, 0, 1));
+            // Option A (5.4s): Continuous spherical orbit from Side Profile -> Front-3/4 Hero
+            // with immediate initial camera glide and smooth Exploded View expansion, hold, and precision reassembly
+            const rawT = THREE.MathUtils.clamp(introTimer / 5.4, 0, 1);
+            const smoothCubic = rawT * rawT * (3 - 2 * rawT);
+            const camP = THREE.MathUtils.lerp(smoothCubic, rawT, 0.24 * (1 - rawT));
             const azimuth = THREE.MathUtils.lerp(Math.PI / 2, 0.74, camP);
             // Subtle pull-back during peak explode so all separated assemblies stay comfortably framed
-            const explodePullback = Math.sin(THREE.MathUtils.clamp((introTimer - 0.8) / 4.0, 0, 1) * Math.PI) * 0.55;
+            const explodePullback = Math.sin(THREE.MathUtils.clamp((introTimer - 0.28) / 4.44, 0, 1) * Math.PI) * 0.55;
             const radius = THREE.MathUtils.lerp(4.95, 6.23, camP) + explodePullback;
             const camY = THREE.MathUtils.lerp(0.76, 2.0, camP);
 
             introCamPos.set(Math.sin(azimuth) * radius, camY, Math.cos(azimuth) * radius);
             introCamTarget.set(0, THREE.MathUtils.lerp(0.62, 0.65, camP), 0);
 
-            if (introTimer < 0.8) {
+            if (introTimer < 0.28) {
               introExplodeOverride = 0;
-            } else if (introTimer < 2.4) {
-              introExplodeOverride = smootherstep((introTimer - 0.8) / 1.6) * 0.82;
-            } else if (introTimer < 3.4) {
+            } else if (introTimer < 2.08) {
+              introExplodeOverride = smootherstep((introTimer - 0.28) / 1.8) * 0.82;
+            } else if (introTimer < 3.22) {
               introExplodeOverride = 0.82;
-            } else if (introTimer < 4.8) {
-              introExplodeOverride = (1.0 - smootherstep((introTimer - 3.4) / 1.4)) * 0.82;
+            } else if (introTimer < 4.72) {
+              introExplodeOverride = (1.0 - smootherstep((introTimer - 3.22) / 1.5)) * 0.82;
             } else {
               introExplodeOverride = 0;
             }
@@ -2634,6 +2747,15 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           hoodPivotRef.current.rotation.x = currentHoodOpen * (Math.PI * 0.25);
         }
 
+        // Smoothly lerp explode factor first so gunRigs and floor reflection culling see the exact same frame state
+        const targetExplode = introExplodeOverride !== null ? introExplodeOverride : explodeRef.current;
+        const explodeChanging = Math.abs(targetExplode - currentExplode) > 0.0001;
+        currentExplode += (targetExplode - currentExplode) * (introExplodeOverride !== null ? 0.35 : 0.12);
+        if (Math.abs(targetExplode - currentExplode) < 0.0005) {
+          currentExplode = targetExplode;
+        }
+        activeExplodeAmount = currentExplode;
+
         // Smoothly lerp gun deployment & firing recoil (with optional Intro B gun reveal override)
         const targetGunDeploy = introGunDeployOverride !== null ? introGunDeployOverride : gunDeployRef.current;
         const effectiveFiring = introIsFiringOverride !== null ? introIsFiringOverride : isFiringGunsRef.current;
@@ -2674,14 +2796,6 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
 
         if (gadgetsRigRef.current) {
           updateQBranchGadgetsRig(gadgetsRigRef.current, qs, dt);
-        }
-
-        // Smoothly lerp explode factor and snap cleanly to 0 when within epsilon
-        const targetExplode = introExplodeOverride !== null ? introExplodeOverride : explodeRef.current;
-        const explodeChanging = Math.abs(targetExplode - currentExplode) > 0.0001;
-        currentExplode += (targetExplode - currentExplode) * (introExplodeOverride !== null ? 0.35 : 0.12);
-        if (Math.abs(targetExplode - currentExplode) < 0.0005) {
-          currentExplode = targetExplode;
         }
 
         if (currentExplode !== 0 || !prevExplodeWasZero) {

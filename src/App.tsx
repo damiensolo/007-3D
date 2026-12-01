@@ -1186,18 +1186,20 @@ return (
     </div>
 
     {/* Bottom-Right Interactive Mini 3D Q-Branch Armrest & Gear-Knob Controller */}
-    <div
-      className={`relative z-30 transition-all duration-700 ease-out delay-300 ${
-        introUiReady ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4 pointer-events-none'
-      }`}
-    >
-      <QBranchMiniController
-        qBranchState={qBranchState}
-        isFiringGuns={isFiringGuns}
-        onCabinAction={handleCabinAction}
-        onResetAllGadgets={handleResetAllGadgets}
-      />
-    </div>
+    {!loading && (
+      <div
+        className={`relative z-30 transition-all duration-700 ease-out delay-300 ${
+          introUiReady ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-4 pointer-events-none'
+        }`}
+      >
+        <QBranchMiniController
+          qBranchState={qBranchState}
+          isFiringGuns={isFiringGuns}
+          onCabinAction={handleCabinAction}
+          onResetAllGadgets={handleResetAllGadgets}
+        />
+      </div>
+    )}
   </div>
 );
 }

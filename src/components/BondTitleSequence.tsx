@@ -108,14 +108,14 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
   if (introMode !== 'classic') {
     return (
       <div
-        className={`fixed inset-0 z-50 flex flex-col justify-between select-none transition-opacity duration-500 ${
-          loading ? 'bg-[#050505]' : 'bg-transparent pointer-events-none'
-        } ${fadingOut ? 'opacity-0' : 'opacity-100'}`}
+        className={`fixed inset-0 z-50 flex flex-col justify-between select-none bg-transparent pointer-events-none transition-opacity duration-500 ${
+          fadingOut ? 'opacity-0' : 'opacity-100'
+        }`}
         aria-label="Live 3D 007 Opening Sequence"
       >
-        {/* Pre-Load Optical Gate with smooth 450ms cross-fade once 3D shaders and warm-up frames finish */}
+        {/* Pre-Load Optical Gate with smooth 500ms cross-fade once 3D shaders and warm-up frames finish */}
         <div
-          className={`absolute inset-0 flex flex-col items-center justify-center bg-[#050505] transition-opacity duration-450 ease-out ${
+          className={`absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#050505] transition-opacity duration-500 ease-out ${
             loading ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
           }`}
         >
@@ -134,7 +134,13 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
               />
             </div>
             <div className="flex items-center justify-between mt-2 font-mono-bj text-[10px] tracking-widest uppercase text-[#F4F1EA]/55">
-              <span>{loadProgress >= 90 ? 'CALIBRATING STUDIO SHADERS' : 'STREAMING COACHWORK'}</span>
+              <span>
+                {loadProgress >= 92
+                  ? 'CALIBRATING STUDIO SHADERS'
+                  : loadProgress >= 72
+                    ? 'ASSEMBLING Q-BRANCH RIGS'
+                    : 'STREAMING COACHWORK'}
+              </span>
               <span className="text-[#D4AF37] font-bold">{loadProgress}%</span>
             </div>
           </div>
