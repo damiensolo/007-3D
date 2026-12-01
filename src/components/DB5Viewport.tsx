@@ -13,6 +13,8 @@ import {
   updateQBranchCabinRig,
 } from './QBranchCabinAssembly';
 import {
+  BumperOverRiderExtractData,
+  BumperOverRiderSlot,
   createQBranchGadgetsRig,
   PlateMountAnchors,
   QBranchGadgetsRig,
@@ -1310,6 +1312,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
         //    extract the jettisonable passenger roof panel + passenger ejector seat, and extract the rear wheel knock-off spinners)
         const trunkMeshes: THREE.Mesh[] = [];
         const frontBumperMeshes: THREE.Mesh[] = [];
+        const rearBumperMeshes: THREE.Mesh[] = [];
         const bodyShellMeshes: THREE.Mesh[] = [];
         const rearLightMeshes: THREE.Mesh[] = [];
         const roofHatchSourceMeshes: THREE.Mesh[] = [];
@@ -1321,6 +1324,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           const n = obj.name.toLowerCase();
           if (n.includes('sk_trunk_101')) trunkMeshes.push(obj);
           if (n.includes('sm_bumper_f_101')) frontBumperMeshes.push(obj);
+          if (n.includes('sm_bumper_b_101') && n.includes('exhaust')) rearBumperMeshes.push(obj);
           if (n.includes('sm_body_101') && n.includes('exhaust_006')) bodyShellMeshes.push(obj);
           if (n.includes('sm_light_b_101')) rearLightMeshes.push(obj);
           if (n.includes('sk_exhaust_101')) exhaustMeshes.push(obj);
@@ -2258,6 +2262,195 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           }
         }
 
+        // Extract original GLB chrome over-riders from SM_Bumper_F_101 and SM_Bumper_B_101
+        // so the hydraulic battering rams animate the car's real factory over-riders with zero duplicates
+        const extractBumperOverRiders = (
+          meshes: THREE.Mesh[],
+          isFront: boolean,
+          minAbsX: number,
+          maxAbsX: number
+        ): { left?: BumperOverRiderSlot; right?: BumperOverRiderSlot } => {
+          const leftMeshes: THREE.Mesh[] = [];
+          const rightMeshes: THREE.Mesh[] = [];
+          const leftBox = new THREE.Box3();
+          const rightBox = new THREE.Box3();
+          let barMinY = Infinity;
+          let barMaxY = -Infinity;
+          let barTipZ = isFront ? -Infinity : Infinity;
+
+          const vTmp = new THREE.Vector3();
+          for (const bm of meshes) {
+            const posAttr = bm.geometry.attributes.position;
+            if (!posAttr) continue;
+            bm.updateMatrixWorld(true);
+            for (let i = 0; i < posAttr.count; i++) {
+              vTmp.fromBufferAttribute(posAttr, i).applyMatrix4(bm.matrixWorld);
+              const ax = Math.abs(vTmp.x);
+              if (ax >= 0.14 && ax <= 0.34) {
+                if (vTmp.y < barMinY) barMinY = vTmp.y;
+                if (vTmp.y > barMaxY) barMaxY = vTmp.y;
+                if (isFront ? vTmp.z > barTipZ : vTmp.z < barTipZ) barTipZ = vTmp.z;
+              }
+            }
+          }
+          if (!Number.isFinite(barMinY) || !Number.isFinite(barMaxY)) {
+            return {};
+          }
+
+          // First pass: identify over-rider triangles and compute exact world bounding boxes
+          interface TriSet {
+            bm: THREE.Mesh;
+            leftTris: Array<[number, number, number]>;
+            rightTris: Array<[number, number, number]>;
+            keptIdx: number[];
+            wx: Float32Array;
+            wy: Float32Array;
+            wz: Float32Array;
+          }
+          const perMesh: TriSet[] = [];
+          for (const bm of meshes) {
+            const geo = bm.geometry;
+            const posAttr = geo.attributes.position;
+            if (!posAttr) continue;
+            bm.updateMatrixWorld(true);
+            const vCount = posAttr.count;
+            const wx = new Float32Array(vCount);
+            const wy = new Float32Array(vCount);
+            const wz = new Float32Array(vCount);
+            for (let i = 0; i < vCount; i++) {
+              vTmp.fromBufferAttribute(posAttr, i).applyMatrix4(bm.matrixWorld);
+              wx[i] = vTmp.x;
+              wy[i] = vTmp.y;
+              wz[i] = vTmp.z;
+            }
+            const triCount = geo.index ? geo.index.count / 3 : vCount / 3;
+            const leftTris: Array<[number, number, number]> = [];
+            const rightTris: Array<[number, number, number]> = [];
+            const keptIdx: number[] = [];
+            for (let t = 0; t < triCount; t++) {
+              const i0 = geo.index ? geo.index.getX(t * 3) : t * 3;
+              const i1 = geo.index ? geo.index.getX(t * 3 + 1) : t * 3 + 1;
+              const i2 = geo.index ? geo.index.getX(t * 3 + 2) : t * 3 + 2;
+              const cx = (wx[i0] + wx[i1] + wx[i2]) / 3;
+              const cy = (wy[i0] + wy[i1] + wy[i2]) / 3;
+              const cz = (wz[i0] + wz[i1] + wz[i2]) / 3;
+              const ax = Math.abs(cx);
+              const isOverRiderHorn =
+                ax >= minAbsX &&
+                ax <= maxAbsX &&
+                (cy > barMaxY + 0.004 ||
+                  cy < barMinY - 0.004 ||
+                  (isFront ? cz > barTipZ + 0.006 : cz < barTipZ - 0.006));
+              if (isOverRiderHorn) {
+                if (cx >= 0) {
+                  leftTris.push([i0, i1, i2]);
+                  for (const vi of [i0, i1, i2]) {
+                    leftBox.expandByPoint(vTmp.set(wx[vi], wy[vi], wz[vi]));
+                  }
+                } else {
+                  rightTris.push([i0, i1, i2]);
+                  for (const vi of [i0, i1, i2]) {
+                    rightBox.expandByPoint(vTmp.set(wx[vi], wy[vi], wz[vi]));
+                  }
+                }
+              } else {
+                keptIdx.push(i0, i1, i2);
+              }
+            }
+            perMesh.push({ bm, leftTris, rightTris, keptIdx, wx, wy, wz });
+          }
+
+          const barMidY = 0.5 * (barMinY + barMaxY);
+          const leftPivot = !leftBox.isEmpty()
+            ? new THREE.Vector3(0.5 * (leftBox.min.x + leftBox.max.x), barMidY, barTipZ)
+            : new THREE.Vector3(0.48, barMidY, barTipZ);
+          const rightPivot = !rightBox.isEmpty()
+            ? new THREE.Vector3(0.5 * (rightBox.min.x + rightBox.max.x), barMidY, barTipZ)
+            : new THREE.Vector3(-0.48, barMidY, barTipZ);
+
+          const buildExtracted = (
+            bm: THREE.Mesh,
+            tris: Array<[number, number, number]>,
+            wx: Float32Array,
+            wy: Float32Array,
+            wz: Float32Array,
+            pivot: THREE.Vector3
+          ): THREE.Mesh => {
+            const geo = bm.geometry;
+            const normAttr = geo.attributes.normal;
+            const uvAttr = geo.attributes.uv;
+            const normalMat = new THREE.Matrix3().getNormalMatrix(bm.matrixWorld);
+            const flipWinding = bm.matrixWorld.determinant() < 0;
+            const outPos = new Float32Array(tris.length * 9);
+            const outNorm = normAttr ? new Float32Array(tris.length * 9) : null;
+            const outUv = uvAttr ? new Float32Array(tris.length * 6) : null;
+            const nTmp = new THREE.Vector3();
+            let pIdx = 0;
+            let uIdx = 0;
+            for (const tri of tris) {
+              const ordered: [number, number, number] = flipWinding
+                ? [tri[0], tri[2], tri[1]]
+                : tri;
+              for (const vi of ordered) {
+                outPos[pIdx] = wx[vi] - pivot.x;
+                outPos[pIdx + 1] = wy[vi] - pivot.y;
+                outPos[pIdx + 2] = wz[vi] - pivot.z;
+                if (outNorm && normAttr) {
+                  nTmp.fromBufferAttribute(normAttr, vi).applyMatrix3(normalMat).normalize();
+                  outNorm[pIdx] = nTmp.x;
+                  outNorm[pIdx + 1] = nTmp.y;
+                  outNorm[pIdx + 2] = nTmp.z;
+                }
+                if (outUv && uvAttr) {
+                  outUv[uIdx] = uvAttr.getX(vi);
+                  outUv[uIdx + 1] = uvAttr.getY(vi);
+                  uIdx += 2;
+                }
+                pIdx += 3;
+              }
+            }
+            const outGeo = new THREE.BufferGeometry();
+            outGeo.setAttribute('position', new THREE.BufferAttribute(outPos, 3));
+            if (outNorm) outGeo.setAttribute('normal', new THREE.BufferAttribute(outNorm, 3));
+            if (outUv) outGeo.setAttribute('uv', new THREE.BufferAttribute(outUv, 2));
+            outGeo.computeBoundingSphere();
+            const mat = Array.isArray(bm.material)
+              ? bm.material.map((m) => m.clone())
+              : bm.material.clone();
+            return new THREE.Mesh(outGeo, mat);
+          };
+
+          for (const item of perMesh) {
+            if (item.leftTris.length === 0 && item.rightTris.length === 0) continue;
+            if (item.leftTris.length > 0) {
+              leftMeshes.push(
+                buildExtracted(item.bm, item.leftTris, item.wx, item.wy, item.wz, leftPivot)
+              );
+            }
+            if (item.rightTris.length > 0) {
+              rightMeshes.push(
+                buildExtracted(item.bm, item.rightTris, item.wx, item.wy, item.wz, rightPivot)
+              );
+            }
+            item.bm.geometry.setIndex(item.keptIdx);
+            item.bm.geometry.computeBoundingSphere();
+          }
+
+          return {
+            left: leftMeshes.length > 0 ? { meshes: leftMeshes, pivotPos: leftPivot } : undefined,
+            right: rightMeshes.length > 0 ? { meshes: rightMeshes, pivotPos: rightPivot } : undefined,
+          };
+        };
+
+        const frontOverRiders = extractBumperOverRiders(frontBumperMeshes, true, 0.435, 0.538);
+        const rearOverRiders = extractBumperOverRiders(rearBumperMeshes, false, 0.430, 0.525);
+        const bumperRamExtract: BumperOverRiderExtractData = {
+          frontLeft: frontOverRiders.left,
+          frontRight: frontOverRiders.right,
+          rearLeft: rearOverRiders.left,
+          rearRight: rearOverRiders.right,
+        };
+
         const gadgetsRig = createQBranchGadgetsRig(
           trunkShieldProfile,
           {
@@ -2280,7 +2473,8 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
             rightSpinnerPivotPos,
           },
           exhaustAnchor,
-          plateAnchors
+          plateAnchors,
+          bumperRamExtract
         );
     scene.add(gadgetsRig.root);
     gadgetsRig.root.updateMatrixWorld(true);

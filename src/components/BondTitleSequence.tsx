@@ -17,10 +17,20 @@ interface BondTitleSequenceProps {
 }
 
 type SequenceAct = 1 | 2 | 3 | 4;
-type SpyscapePhase = 'build' | 'title' | 'snap_plum' | 'cadet_blue' | 'swap_colors' | 'extinguish' | 'exit';
+type SpyscapePhase =
+  | 'build'
+  | 'title'
+  | 'snap_plum'
+  | 'cadet_blue'
+  | 'swap_colors'
+  | 'amber_rust'
+  | 'plum_cadet'
+  | 'sea_taupe'
+  | 'extinguish'
+  | 'exit';
 
 const INTRO_OPTIONS: Array<{ id: IntroMode; short: string; desc: string }> = [
-  { id: 'explode', short: 'A · EXPLODE', desc: 'Dr. No Titles → Live 3D Side Profile & Exploded Sweep' },
+  { id: 'explode', short: 'A · EXPLODE', desc: 'Live 3D Side Profile & Exploded Sweep' },
   { id: 'hero', short: 'B · HERO', desc: 'Live 3D Front Grille → Wing Guns & Turntable' },
   { id: 'xray', short: 'C · X-RAY', desc: 'Live 3D Full X-Ray → Materialize' },
   { id: 'classic', short: 'D · 1964', desc: 'Classic Binder / Brownjohn / Kleinman' },
@@ -110,18 +120,27 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
       // 1.95s: Display headline racks into focus (blur(20px) -> 0) over rows 2–3
       // 2.60s: 19 dots snap off; Top-Right 2×2 turns Plum (#774074), Bottom-Center L-trio turns Sea Green (#509279)
       // 3.30s: Body dossier copy enters; both clusters interpolate to Cadet Blue (#5396a5)
-      // 6.00s: Color Swap — Top-Right 2×2 -> Sea Green (#509279), Bottom-Center L-trio -> Plum (#774074)
+      // 4.65s: Color Swap — Top-Right 2×2 -> Sea Green (#509279), Bottom-Center L-trio -> Plum (#774074)
+      // 6.00s: Amber/Rust beat — Top-Right -> Taupe (#a29f8d), Bottom-Center -> Rust Red (#832515)
+      // 7.35s: Plum/Cadet beat — Top-Right -> Plum (#774074), Bottom-Center -> Cadet Blue (#5396a5)
+      // 8.55s: Sea/Taupe beat — Top-Right -> Cadet Blue (#5396a5), Bottom-Center -> Sea Green (#509279)
       // 9.50s: (~6.2s reading window after paragraph enters) Eligible to extinguish dots & transition into live 3D Intro A
       const tTitle = window.setTimeout(() => setSpyPhase('title'), 1950);
       const tSnap = window.setTimeout(() => setSpyPhase('snap_plum'), 2600);
       const tCadet = window.setTimeout(() => setSpyPhase('cadet_blue'), 3300);
-      const tSwap = window.setTimeout(() => setSpyPhase('swap_colors'), 6000);
+      const tSwap = window.setTimeout(() => setSpyPhase('swap_colors'), 4650);
+      const tAmber = window.setTimeout(() => setSpyPhase('amber_rust'), 6000);
+      const tPlumCadet = window.setTimeout(() => setSpyPhase('plum_cadet'), 7350);
+      const tSeaTaupe = window.setTimeout(() => setSpyPhase('sea_taupe'), 8550);
       const tReady = window.setTimeout(() => setMinPreludeElapsed(true), 9500);
       return () => {
         window.clearTimeout(tTitle);
         window.clearTimeout(tSnap);
         window.clearTimeout(tCadet);
         window.clearTimeout(tSwap);
+        window.clearTimeout(tAmber);
+        window.clearTimeout(tPlumCadet);
+        window.clearTimeout(tSeaTaupe);
         window.clearTimeout(tReady);
       };
     }
@@ -211,6 +230,9 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
       spyPhase === 'snap_plum' ||
       spyPhase === 'cadet_blue' ||
       spyPhase === 'swap_colors' ||
+      spyPhase === 'amber_rust' ||
+      spyPhase === 'plum_cadet' ||
+      spyPhase === 'sea_taupe' ||
       spyPhase === 'extinguish' ||
       spyPhase === 'exit';
 
@@ -218,6 +240,9 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
     const showBodyCopy =
       spyPhase === 'cadet_blue' ||
       spyPhase === 'swap_colors' ||
+      spyPhase === 'amber_rust' ||
+      spyPhase === 'plum_cadet' ||
+      spyPhase === 'sea_taupe' ||
       spyPhase === 'extinguish' ||
       spyPhase === 'exit';
 
@@ -229,12 +254,18 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
         if (spyPhase === 'snap_plum') return SPYSCAPE_COLORS.plum;
         if (spyPhase === 'cadet_blue') return SPYSCAPE_COLORS.cadetBlue;
         if (spyPhase === 'swap_colors') return SPYSCAPE_COLORS.seaGreen;
+        if (spyPhase === 'amber_rust') return SPYSCAPE_COLORS.taupe;
+        if (spyPhase === 'plum_cadet') return SPYSCAPE_COLORS.plum;
+        if (spyPhase === 'sea_taupe') return SPYSCAPE_COLORS.cadetBlue;
         return SPYSCAPE_COLORS.taupe;
       }
       if (BOTTOM_L_CLUSTER.has(dotNum)) {
         if (spyPhase === 'snap_plum') return SPYSCAPE_COLORS.seaGreen;
         if (spyPhase === 'cadet_blue') return SPYSCAPE_COLORS.cadetBlue;
         if (spyPhase === 'swap_colors') return SPYSCAPE_COLORS.plum;
+        if (spyPhase === 'amber_rust') return SPYSCAPE_COLORS.rustRed;
+        if (spyPhase === 'plum_cadet') return SPYSCAPE_COLORS.cadetBlue;
+        if (spyPhase === 'sea_taupe') return SPYSCAPE_COLORS.seaGreen;
         return SPYSCAPE_COLORS.rustRed;
       }
       return dotNum <= 18 ? SPYSCAPE_COLORS.taupe : SPYSCAPE_COLORS.rustRed;
@@ -244,6 +275,10 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
       const survivesSnap = TOP_RIGHT_CLUSTER.has(dotNum) || BOTTOM_L_CLUSTER.has(dotNum);
       const hiddenAfterSnap = snapped && !survivesSnap;
       const delaySec = dotNum === 1 ? 0 : (dotNum - 1) * 0.072;
+      const colorRippleDelay =
+        snapped && survivesSnap && spyPhase !== 'extinguish' && spyPhase !== 'exit'
+          ? `${(dotNum % 4) * 75}ms`
+          : '0ms';
 
       return (
         <div
@@ -251,6 +286,7 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
           className="spyscape-dot"
           style={{
             backgroundColor: getDotColor(dotNum),
+            transitionDelay: `${colorRippleDelay}, 0ms`,
             opacity: hiddenAfterSnap ? 0 : undefined,
             animation:
               dotNum === 1 || hiddenAfterSnap

@@ -7,6 +7,7 @@ export interface GunRig {
   indicatorFlap: THREE.Group;
   gunCarriage: THREE.Group;
   barrelGroup: THREE.Group;
+  pinionGear: THREE.Mesh;
   muzzleFlash: THREE.Mesh;
   /** Child meshes registered for raycasting, explode, and inspector */
   subParts: Array<{
@@ -81,6 +82,26 @@ export function createBrowningGunRig(
     metalness: 0.35,
     roughness: 0.88,
     side: THREE.DoubleSide,
+  });
+  const acetyleneRedMat = new THREE.MeshStandardMaterial({
+    color: 0xb91c1c,
+    metalness: 0.35,
+    roughness: 0.32,
+  });
+  const oxygenBlueMat = new THREE.MeshStandardMaterial({
+    color: 0x1d4ed8,
+    metalness: 0.38,
+    roughness: 0.32,
+  });
+  const ceramicWhiteMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    metalness: 0.05,
+    roughness: 0.22,
+  });
+  const rubberLineMat = new THREE.MeshStandardMaterial({
+    color: 0x181a1f,
+    metalness: 0.15,
+    roughness: 0.78,
   });
 
   const subParts: GunRig['subParts'] = [];
@@ -348,9 +369,222 @@ export function createBrowningGunRig(
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-  const muzzleHalo = new THREE.Mesh(haloGeo, haloMat);
-  muzzleFlash.add(muzzleHalo);
+  const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+  muzzleFlash.add(haloMesh);
   barrelGroup.add(muzzleFlash);
+
+  // 4. John Stears Rack-and-Pinion Drive, 12V Electric Motor, Acetylene/Oxygen Cylinders & Spark Ignition
+  // Toothed rack rail bolted beneath the sliding carriage
+  const rackToothComps: THREE.Mesh[] = [];
+  const rackRail = register(
+    new THREE.Mesh(new THREE.BoxGeometry(0.010 * s, 0.006 * s, 0.16 * s), parkerizedSteel),
+    `${sideLabel} Rack-and-Pinion Slide Bar`,
+    'Hardened Toothed Steel Rack',
+    'Linear toothed rack bolted beneath the gun carriage for bidirectional electric motor deployment.',
+    [sideX * 0.65, -0.25, 0.85],
+    rackToothComps
+  );
+  rackRail.position.set(0, -0.021 * s, -0.04 * s);
+  gunCarriage.add(rackRail);
+
+  for (let t = 0; t < 10; t++) {
+    const tooth = new THREE.Mesh(
+      new THREE.BoxGeometry(0.009 * s, 0.003 * s, 0.006 * s),
+      chromeMat
+    );
+    tooth.position.set(0, -0.004 * s, (-0.068 + t * 0.015) * s);
+    rackRail.add(tooth);
+    rackToothComps.push(tooth);
+  }
+
+  // Fixed wing-bay 12V DC electric motor & brass pinion gear meshing with the rack
+  const motorComps: THREE.Mesh[] = [];
+  const driveMotor = register(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.015 * s, 0.015 * s, 0.055 * s, 32), bluedBarrel),
+    `${sideLabel} 12V Rack Drive Motor`,
+    'Lucas-Style 12V DC Geared Motor',
+    'Reversible electric motor mounted in the front wing bay driving the rack-and-pinion barrel mechanism.',
+    [sideX * 0.72, -0.35, 0.45],
+    motorComps
+  );
+  driveMotor.rotation.z = Math.PI / 2;
+  driveMotor.position.set(-sideX * 0.032 * s, -0.034 * s, -0.145 * s);
+  root.add(driveMotor);
+
+  const motorEndBell = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.0155 * s, 0.0155 * s, 0.010 * s, 32),
+    copperMat
+  );
+  motorEndBell.position.set(0, 0.026 * s, 0);
+  driveMotor.add(motorEndBell);
+  motorComps.push(motorEndBell);
+
+  const motorShaft = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.004 * s, 0.004 * s, 0.034 * s, 20),
+    chromeMat
+  );
+  motorShaft.rotation.z = Math.PI / 2;
+  motorShaft.position.set(sideX * 0.018 * s, -0.034 * s, -0.145 * s);
+  root.add(motorShaft);
+  motorComps.push(motorShaft);
+
+  const pinionGear = register(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.011 * s, 0.011 * s, 0.010 * s, 28), brassMat),
+    `${sideLabel} Drive Pinion Gear`,
+    'Machined Brass Spur Gear',
+    'Meshes directly with the carriage rack bar to extend and retract the machine gun.',
+    [sideX * 0.65, -0.35, 0.55]
+  );
+  pinionGear.rotation.z = Math.PI / 2;
+  pinionGear.position.set(0, -0.034 * s, -0.145 * s);
+  root.add(pinionGear);
+
+  // Twin Acetylene (Red) & Oxygen (Blue) Cylinders inside the inboard front wing bay
+  const gasBayX = -sideX * 0.056 * s;
+  const oxyComps: THREE.Mesh[] = [];
+  const oxygenTank = register(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.017 * s, 0.017 * s, 0.105 * s, 32), oxygenBlueMat),
+    `${sideLabel} Oxygen Propellant Cylinder`,
+    'High-Pressure Steel O₂ Bottle',
+    'Compressed oxygen cylinder feeding the Browning barrel gas-simulation mixing manifold.',
+    [-sideX * 0.55, 0.45, 0.35],
+    oxyComps
+  );
+  oxygenTank.rotation.x = Math.PI / 2;
+  oxygenTank.position.set(gasBayX, 0.022 * s, -0.185 * s);
+  root.add(oxygenTank);
+
+  for (const ey of [-0.0525 * s, 0.0525 * s]) {
+    const oxyDome = new THREE.Mesh(
+      new THREE.SphereGeometry(0.017 * s, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      oxygenBlueMat
+    );
+    oxyDome.rotation.x = ey < 0 ? Math.PI : 0;
+    oxyDome.position.set(0, ey, 0);
+    oxygenTank.add(oxyDome);
+    oxyComps.push(oxyDome);
+  }
+
+  const oxyValve = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.0055 * s, 0.0065 * s, 0.018 * s, 20),
+    brassMat
+  );
+  oxyValve.position.set(0, 0.068 * s, 0);
+  oxygenTank.add(oxyValve);
+  oxyComps.push(oxyValve);
+
+  const acetComps: THREE.Mesh[] = [];
+  const acetyleneTank = register(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.017 * s, 0.017 * s, 0.105 * s, 32), acetyleneRedMat),
+    `${sideLabel} Acetylene Gas Cylinder`,
+    'Pressurized C₂H₂ Steel Bottle',
+    'Acetylene gas bottle paired with oxygen to produce realistic muzzle-flash combustion bursts.',
+    [-sideX * 0.55, 0.25, 0.25],
+    acetComps
+  );
+  acetyleneTank.rotation.x = Math.PI / 2;
+  acetyleneTank.position.set(gasBayX, -0.016 * s, -0.185 * s);
+  root.add(acetyleneTank);
+
+  for (const ey of [-0.0525 * s, 0.0525 * s]) {
+    const acetDome = new THREE.Mesh(
+      new THREE.SphereGeometry(0.017 * s, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      acetyleneRedMat
+    );
+    acetDome.rotation.x = ey < 0 ? Math.PI : 0;
+    acetDome.position.set(0, ey, 0);
+    acetyleneTank.add(acetDome);
+    acetComps.push(acetDome);
+  }
+
+  const acetValve = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.0055 * s, 0.0065 * s, 0.018 * s, 20),
+    brassMat
+  );
+  acetValve.position.set(0, 0.068 * s, 0);
+  acetyleneTank.add(acetValve);
+  acetComps.push(acetValve);
+
+  // Twin copper/braided gas feed lines routing from both cylinder valves into the carriage mixing manifold
+  const gasTeeCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(gasBayX, -0.016 * s, -0.114 * s),
+    new THREE.Vector3(gasBayX, 0.003 * s, -0.110 * s),
+    new THREE.Vector3(gasBayX, 0.022 * s, -0.114 * s),
+  ]);
+  const gasTeeLine = new THREE.Mesh(
+    new THREE.TubeGeometry(gasTeeCurve, 16, 0.0024 * s, 14, false),
+    copperMat
+  );
+  root.add(gasTeeLine);
+  acetComps.push(gasTeeLine);
+
+  const gasLineCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(gasBayX, 0.022 * s, -0.114 * s),
+    new THREE.Vector3(gasBayX * 0.72, 0.012 * s, -0.105 * s),
+    new THREE.Vector3(-sideX * 0.020 * s, -0.006 * s, -0.125 * s),
+  ]);
+  const gasFeedLine = register(
+    new THREE.Mesh(new THREE.TubeGeometry(gasLineCurve, 28, 0.0026 * s, 14, false), copperMat),
+    `${sideLabel} Oxy-Acetylene Gas Feed Line`,
+    'Annealed Copper Gas Line',
+    'Delivers metered acetylene and oxygen from the wing cylinders to the breech mixing block.',
+    [-sideX * 0.45, 0.35, 0.45]
+  );
+  root.add(gasFeedLine);
+
+  // Car Distributor / Ignition Coil & Spark Plug at the base of the barrel
+  const coilComps: THREE.Mesh[] = [];
+  const ignitionCoil = register(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.012 * s, 0.012 * s, 0.042 * s, 28), bluedBarrel),
+    `${sideLabel} Distributor & Ignition Coil`,
+    'Lucas 12V HT Ignition Coil',
+    'Tied to the car distributor to fire high-voltage spark pulses into the oxy-acetylene breech.',
+    [-sideX * 0.45, 0.55, 0.18],
+    coilComps
+  );
+  ignitionCoil.position.set(-sideX * 0.036 * s, 0.018 * s, -0.255 * s);
+  root.add(ignitionCoil);
+
+  const coilTower = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.0045 * s, 0.0055 * s, 0.014 * s, 20),
+    brassMat
+  );
+  coilTower.position.set(0, 0.026 * s, 0);
+  ignitionCoil.add(coilTower);
+  coilComps.push(coilTower);
+
+  // Spark plug mounted at the base of the barrel on the sliding carriage
+  const sparkComps: THREE.Mesh[] = [];
+  const sparkPlug = register(
+    new THREE.Mesh(new THREE.CylinderGeometry(0.0042 * s, 0.0042 * s, 0.012 * s, 6), brassMat),
+    `${sideLabel} Breech Spark Plug`,
+    'Ceramic & Brass Igniter Plug',
+    'Threaded into the base of the hollow barrel to ignite the oxy-acetylene mixture on trigger pull.',
+    [sideX * 0.85, 0.55, 1.05],
+    sparkComps
+  );
+  sparkPlug.position.set(0, -0.022 * s, -0.008 * s);
+  gunCarriage.add(sparkPlug);
+
+  const sparkInsulator = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.0032 * s, 0.0035 * s, 0.014 * s, 20),
+    ceramicWhiteMat
+  );
+  sparkInsulator.position.set(0, -0.011 * s, 0);
+  sparkPlug.add(sparkInsulator);
+  sparkComps.push(sparkInsulator);
+
+  const htLeadCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-sideX * 0.036 * s, 0.042 * s, -0.255 * s),
+    new THREE.Vector3(-sideX * 0.024 * s, 0.028 * s, -0.220 * s),
+    new THREE.Vector3(-sideX * 0.010 * s, -0.024 * s, -0.175 * s),
+  ]);
+  const htLead = new THREE.Mesh(
+    new THREE.TubeGeometry(htLeadCurve, 28, 0.0022 * s, 14, false),
+    rubberLineMat
+  );
+  root.add(htLead);
+  coilComps.push(htLead);
 
   return {
     side,
@@ -359,6 +593,7 @@ export function createBrowningGunRig(
     indicatorFlap,
     gunCarriage,
     barrelGroup,
+    pinionGear,
     muzzleFlash,
     subParts,
   };
@@ -392,6 +627,7 @@ export function updateBrowningGunRig(
   const slideProgress = THREE.MathUtils.clamp((deploy - 0.40) / 0.60, 0, 1);
   const smoothSlide = slideProgress * slideProgress * (3 - 2 * slideProgress);
   rig.gunCarriage.position.z = THREE.MathUtils.lerp(-0.23 * s, 0.02 * s, smoothSlide);
+  rig.pinionGear.rotation.x = smoothSlide * Math.PI * 3.5;
 
   // Phase 3: Firing recoil + muzzle flash
   if (isFiring && deploy >= 0.85) {
