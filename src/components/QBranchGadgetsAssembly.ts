@@ -93,6 +93,17 @@ interface EjectAirParticle {
   rot: number;
 }
 
+export interface PlateMountAnchor {
+  y: number;
+  z: number;
+  tiltX: number;
+}
+
+export interface PlateMountAnchors {
+  front?: PlateMountAnchor;
+  rear?: PlateMountAnchor;
+}
+
 export interface TyreSlasherUnit {
   sideSign: number; // +1 for Left (+X), -1 for Right (-X)
   rootGroup: THREE.Group;
@@ -305,7 +316,8 @@ export function createQBranchGadgetsRig(
   tailLightSplits?: TailLightSplitData,
   ejectorExtract?: EjectorExtractData,
   rearSpinnerExtract?: RearWheelSpinnerExtractData,
-  exhaustAnchor?: ExhaustSmokeAnchor
+  exhaustAnchor?: ExhaustSmokeAnchor,
+  plateAnchors?: PlateMountAnchors
 ): QBranchGadgetsRig {
   const root = new THREE.Group();
   root.name = 'QBranch_ExteriorGadgets';
@@ -370,9 +382,9 @@ export function createQBranchGadgetsRig(
     const group = new THREE.Group();
     const plateW = 0.36;
     const plateH = 0.082;
-    const bezelThick = 0.012;
+    const bezelThick = 0.011;
 
-    // Chamfered chrome surround bezel with rectangular window
+    // Chamfered chrome surround bezel with deep recessed skirt so the plate sits flush inside the frame
     const outer = new THREE.Shape();
     outer.moveTo(-plateW / 2 - bezelThick, -plateH / 2 - bezelThick);
     outer.lineTo(plateW / 2 + bezelThick, -plateH / 2 - bezelThick);
@@ -389,10 +401,10 @@ export function createQBranchGadgetsRig(
     outer.holes.push(hole);
 
     const bezelGeo = new THREE.ExtrudeGeometry(outer, {
-      depth: 0.014,
+      depth: 0.036,
       bevelEnabled: true,
-      bevelThickness: 0.003,
-      bevelSize: 0.003,
+      bevelThickness: 0.002,
+      bevelSize: 0.002,
       bevelSegments: 2,
     });
     const bezel = register(
@@ -402,18 +414,47 @@ export function createQBranchGadgetsRig(
       'Concealed motorized frame housing the 3-sided rotating identity plates.',
       isFront ? [0, -0.1, 1.3] : [0, 0.1, -1.3]
     );
-    bezel.position.z = -0.008;
+    // Bezel spans z in [-0.033, +0.007]; active plate face sits flush inside at z = +0.004
+    bezel.position.z = -0.031;
     group.add(bezel);
 
-    // Triangular prism drum rotating around X-axis
+    // Matte-black recessed housing cavity & mounting brackets so no gap is visible around/behind the drum
+    const housingMat = new THREE.MeshStandardMaterial({
+      color: 0x090b0f,
+      roughness: 0.85,
+      metalness: 0.25,
+    });
+    const cavityBack = new THREE.Mesh(
+      new THREE.BoxGeometry(plateW + bezelThick * 1.4, plateH + bezelThick * 1.4, 0.044),
+      housingMat
+    );
+    cavityBack.position.z = -0.025;
+    group.add(cavityBack);
+
+    const plateCompanions: THREE.Mesh[] = [cavityBack];
+
+    if (isFront) {
+      // Twin under-bumper mounting brackets anchoring the front plate housing back to the lower valance
+      const bracketGeo = new THREE.BoxGeometry(0.022, 0.018, 0.12);
+      for (const bx of [-0.115, 0.115]) {
+        const bracket = new THREE.Mesh(bracketGeo, gunmetalMat);
+        bracket.position.set(bx, 0.024, -0.078);
+        group.add(bracket);
+        plateCompanions.push(bracket);
+      }
+    }
+
+    // Triangular prism drum rotating around X-axis, recessed so active face is flush inside the bezel
     const drum = new THREE.Group();
+    drum.position.z = -0.021;
     group.add(drum);
 
     const apothem = 0.023;
     const core = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, plateW - 0.01, 3), gunmetalMat);
     core.rotation.z = Math.PI / 2;
     drum.add(core);
-    subParts[subParts.length - 1].companions = [core];
+    plateCompanions.push(core);
+    subParts[subParts.length - 1].companions = plateCompanions;
 
     const plateFaceGeo = new THREE.BoxGeometry(plateW - 0.006, plateH - 0.004, 0.004);
     for (let i = 0; i < 3; i++) {
@@ -436,13 +477,20 @@ export function createQBranchGadgetsRig(
   };
 
   const frontPlate = buildPlateAssembly(true);
-  frontPlate.group.position.set(0, 0.342, 2.258);
+  const frontY = plateAnchors?.front?.y ?? 0.314;
+  const frontZ = plateAnchors?.front?.z ?? 2.208;
+  const frontTiltX = plateAnchors?.front?.tiltX ?? -0.03;
+  frontPlate.group.position.set(0, frontY, frontZ);
+  frontPlate.group.rotation.x = frontTiltX;
   root.add(frontPlate.group);
 
   const rearPlate = buildPlateAssembly(false);
-  rearPlate.group.position.set(0, 0.635, -2.194);
+  const rearY = plateAnchors?.rear?.y ?? 0.635;
+  const rearZ = plateAnchors?.rear?.z ?? -2.186;
+  const rearTiltX = plateAnchors?.rear?.tiltX ?? 0.14;
+  rearPlate.group.position.set(0, rearY, rearZ);
   rearPlate.group.rotation.y = Math.PI;
-  rearPlate.group.rotation.x = 0.12; // Matches DB5 rear boot slope
+  rearPlate.group.rotation.x = rearTiltX; // Matches exact raycasted DB5 rear boot slope
   root.add(rearPlate.group);
 
   // =========================================================================

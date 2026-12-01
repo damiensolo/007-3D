@@ -14,6 +14,7 @@ import {
 } from './QBranchCabinAssembly';
 import {
   createQBranchGadgetsRig,
+  PlateMountAnchors,
   QBranchGadgetsRig,
   updateQBranchGadgetsRig,
 } from './QBranchGadgetsAssembly';
@@ -537,6 +538,12 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     const crimsonAccentLight = new THREE.DirectionalLight(0xd62828, 0.0);
     crimsonAccentLight.position.set(4.5, 1.6, -5.2);
     scene.add(crimsonAccentLight);
+
+    // Dramatic Intro Specular Sweep Light (sweeps across Silver Birch metal during Hero intro, 0 at rest)
+    const specularSweepLight = new THREE.DirectionalLight(0xffffff, 0.0);
+    specularSweepLight.position.set(-7.5, 4.5, -2.5);
+    specularSweepLight.castShadow = false;
+    scene.add(specularSweepLight);
 
     const lookTargets: Record<
       FilmLookMode,
@@ -1302,6 +1309,8 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
         // 3. Q-Branch Exterior Gadgets (sample exact SK_Trunk_101 contour, split articulated rear taillights,
         //    extract the jettisonable passenger roof panel + passenger ejector seat, and extract the rear wheel knock-off spinners)
         const trunkMeshes: THREE.Mesh[] = [];
+        const frontBumperMeshes: THREE.Mesh[] = [];
+        const bodyShellMeshes: THREE.Mesh[] = [];
         const rearLightMeshes: THREE.Mesh[] = [];
         const roofHatchSourceMeshes: THREE.Mesh[] = [];
         const passengerSeatSourceMeshes: THREE.Mesh[] = [];
@@ -1311,6 +1320,8 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           if (!(obj instanceof THREE.Mesh)) return;
           const n = obj.name.toLowerCase();
           if (n.includes('sk_trunk_101')) trunkMeshes.push(obj);
+          if (n.includes('sm_bumper_f_101')) frontBumperMeshes.push(obj);
+          if (n.includes('sm_body_101') && n.includes('exhaust_006')) bodyShellMeshes.push(obj);
           if (n.includes('sm_light_b_101')) rearLightMeshes.push(obj);
           if (n.includes('sk_exhaust_101')) exhaustMeshes.push(obj);
           if (
@@ -2211,6 +2222,42 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           }
           : undefined;
 
+        // Raycast exact live GLB surface anchors for Front & Rear Revolving Number Plates
+        const plateRay = new THREE.Raycaster();
+        const plateAnchors: PlateMountAnchors = {};
+        if (trunkMeshes.length > 0) {
+          plateRay.set(new THREE.Vector3(0, 0.61, -2.6), new THREE.Vector3(0, 0, 1));
+          const rearBotHits = plateRay.intersectObjects(trunkMeshes, false);
+          plateRay.set(new THREE.Vector3(0, 0.66, -2.6), new THREE.Vector3(0, 0, 1));
+          const rearTopHits = plateRay.intersectObjects(trunkMeshes, false);
+          if (rearBotHits.length > 0 && rearTopHits.length > 0) {
+            const zBot = rearBotHits[0].point.z;
+            const zTop = rearTopHits[0].point.z;
+            const zMid = 0.5 * (zBot + zTop);
+            const tiltX = Math.atan2(zTop - zBot, 0.05);
+            plateAnchors.rear = { y: 0.635, z: zMid - 0.002, tiltX };
+          }
+        }
+        if (frontBumperMeshes.length > 0) {
+          plateRay.set(new THREE.Vector3(0, 0.20, 2.22), new THREE.Vector3(0, 1, 0));
+          const bumperBotHits = plateRay.intersectObjects(frontBumperMeshes, false);
+          plateRay.set(new THREE.Vector3(0, 0.42, 2.60), new THREE.Vector3(0, 0, -1));
+          const bumperFrontHits = plateRay.intersectObjects(frontBumperMeshes, false);
+          plateRay.set(new THREE.Vector3(0, 0.31, 2.60), new THREE.Vector3(0, 0, -1));
+          const valanceHits =
+            bodyShellMeshes.length > 0 ? plateRay.intersectObjects(bodyShellMeshes, false) : [];
+          if (bumperBotHits.length > 0 && bumperFrontHits.length > 0) {
+            const bumperBotY = bumperBotHits[0].point.y;
+            const bumperFrontZ = bumperFrontHits[0].point.z;
+            const valanceZ = valanceHits.length > 0 ? valanceHits[0].point.z : bumperFrontZ - 0.045;
+            plateAnchors.front = {
+              y: bumperBotY - 0.056,
+              z: Math.min(bumperFrontZ - 0.030, valanceZ + 0.014),
+              tiltX: -0.03,
+            };
+          }
+        }
+
         const gadgetsRig = createQBranchGadgetsRig(
           trunkShieldProfile,
           {
@@ -2232,7 +2279,8 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
             rightSpinnerMeshes,
             rightSpinnerPivotPos,
           },
-          exhaustAnchor
+          exhaustAnchor,
+          plateAnchors
         );
     scene.add(gadgetsRig.root);
     gadgetsRig.root.updateMatrixWorld(true);
@@ -2339,8 +2387,8 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
         camera.position.set(4.95, 0.76, 0);
         controls.target.set(0, 0.62, 0);
       } else if (introModeRef.current === 'hero') {
-        camera.position.set(0, 0.55, 3.25);
-        controls.target.set(0, 0.52, 0.75);
+        camera.position.set(0, 0.62, 3.72);
+        controls.target.set(0, 0.54, 0.65);
       } else if (introModeRef.current === 'xray') {
         camera.position.set(Math.sin(-2.35) * 5.25, 1.22, Math.cos(-2.35) * 5.25);
         controls.target.set(0, 0.65, 0);
@@ -2568,6 +2616,9 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
   const floorPoolNeutral = new THREE.Color('#464644');
   const floorPoolVintage = new THREE.Color('#48433b');
   const floorPoolTech = new THREE.Color('#4b4134');
+  const silhouetteDarkCol = new THREE.Color('#030304');
+  const silhouetteFloorCol = new THREE.Color('#050506');
+  const silhouetteRimCol = new THREE.Color('#f8fafc');
   const clock = new THREE.Clock();
 
   const animate = () => {
@@ -2585,8 +2636,8 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           camera.position.set(4.95, 0.76, 0);
           controls.target.set(0, 0.62, 0);
         } else if (mode === 'hero') {
-          camera.position.set(0, 0.55, 3.25);
-          controls.target.set(0, 0.52, 0.75);
+          camera.position.set(0, 0.62, 3.72);
+          controls.target.set(0, 0.54, 0.65);
         } else if (mode === 'xray') {
           camera.position.set(Math.sin(-2.35) * 5.25, 1.22, Math.cos(-2.35) * 5.25);
           controls.target.set(0, 0.65, 0);
@@ -2644,6 +2695,30 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     goldGlamourLight.intensity = THREE.MathUtils.lerp(goldGlamourLight.intensity, tgt.goldInt, lerpAlpha);
     crimsonAccentLight.intensity = THREE.MathUtils.lerp(crimsonAccentLight.intensity, tgt.crimsonInt, lerpAlpha);
     hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, tgt.hemiInt, lerpAlpha);
+    specularSweepLight.intensity = THREE.MathUtils.lerp(specularSweepLight.intensity, 0.0, lerpAlpha);
+    // Smoothly return studio light positions to resting calibration when not in Hero intro sweep
+    if (!introActiveRef.current || introModeRef.current !== 'hero') {
+      if (Math.abs(keyLight.position.x - 5) > 0.02 || Math.abs(keyLight.position.y - 8) > 0.02 || Math.abs(keyLight.position.z - 6) > 0.02) {
+        keyLight.position.set(
+          THREE.MathUtils.lerp(keyLight.position.x, 5, 0.1),
+          THREE.MathUtils.lerp(keyLight.position.y, 8, 0.1),
+          THREE.MathUtils.lerp(keyLight.position.z, 6, 0.1)
+        );
+        shadowNeedsUpdateRef.current = true;
+      } else {
+        keyLight.position.set(5, 8, 6);
+      }
+      rimLight.position.set(
+        THREE.MathUtils.lerp(rimLight.position.x, -6, 0.1),
+        THREE.MathUtils.lerp(rimLight.position.y, 4, 0.1),
+        THREE.MathUtils.lerp(rimLight.position.z, -5, 0.1)
+      );
+      goldGlamourLight.position.set(
+        THREE.MathUtils.lerp(goldGlamourLight.position.x, -4.8, 0.1),
+        THREE.MathUtils.lerp(goldGlamourLight.position.y, 2.4, 0.1),
+        THREE.MathUtils.lerp(goldGlamourLight.position.z, 5.2, 0.1)
+      );
+    }
     const shMat = shadowPlane.material as THREE.ShadowMaterial;
     shMat.opacity = THREE.MathUtils.lerp(shMat.opacity, tgt.shadowOp, lerpAlpha);
     if (scene.background instanceof THREE.Color) {
@@ -2713,26 +2788,108 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           introExplodeOverride = 0;
         }
       } else if (mode === 'hero') {
-        // Option B (6.4s): Strictly monotonic zoom-out from Front Grille -> Guns Deploy -> Fire during Turntable -> Retract after Settle
+        // Option B (6.4s): Zoomed-out chiaroscuro silhouette -> Dramatic studio light swell -> Wing Guns Deploy & Fire -> Turntable
         if (introTimer < 2.2) {
           const p = smootherstep(THREE.MathUtils.clamp(introTimer / 2.2, 0, 1));
-          const r = THREE.MathUtils.lerp(3.25, 3.45, p);
-          introCamPos.set(0, THREE.MathUtils.lerp(0.55, 0.58, p), r);
-          introCamTarget.set(0, 0.52, 0.75);
+          const r = THREE.MathUtils.lerp(3.72, 3.92, p);
+          introCamPos.set(0, THREE.MathUtils.lerp(0.62, 0.64, p), r);
+          introCamTarget.set(0, 0.54, 0.65);
         } else {
           const p = smootherstep(THREE.MathUtils.clamp((introTimer - 2.2) / 3.0, 0, 1));
           const azimuth = THREE.MathUtils.lerp(0.0, 0.74, p);
-          const radius = THREE.MathUtils.lerp(3.45, 6.23, p);
+          const radius = THREE.MathUtils.lerp(3.92, 6.23, p);
           introCamPos.set(
             Math.sin(azimuth) * radius,
-            THREE.MathUtils.lerp(0.58, 2.0, p),
+            THREE.MathUtils.lerp(0.64, 2.0, p),
             Math.cos(azimuth) * radius
           );
           introCamTarget.set(
             0,
-            THREE.MathUtils.lerp(0.52, 0.65, p),
-            THREE.MathUtils.lerp(0.75, 0.0, p)
+            THREE.MathUtils.lerp(0.54, 0.65, p),
+            THREE.MathUtils.lerp(0.65, 0.0, p)
           );
+        }
+
+        // Chiaroscuro dark-to-current lighting reveal + dramatic moving specular sweep across Silver Birch metal:
+        // 0.0s–0.85s: Pitch-black backdrop with sweeping rim & specular bar carving hood scoop, fenders, roof & mirrors
+        // 0.85s–3.20s: Studio lights sweep across the bodywork and swell up smoothly to the active FilmLookMode
+        const lightReveal = smootherstep(THREE.MathUtils.clamp((introTimer - 0.85) / 1.95, 0, 1));
+        const sweepT = THREE.MathUtils.clamp(introTimer / 3.2, 0, 1);
+        const sweepEase = smootherstep(sweepT);
+        if (sweepT < 0.999) {
+          // Primary high-contrast specular beam sweeping left-to-right across hood, fender crowns & chrome grille
+          const sweepAngle = THREE.MathUtils.lerp(-Math.PI * 0.62, Math.PI * 0.42, sweepEase);
+          specularSweepLight.position.set(
+            Math.sin(sweepAngle) * 8.5,
+            THREE.MathUtils.lerp(2.6, 6.2, Math.sin(sweepEase * Math.PI)),
+            Math.cos(sweepAngle) * 6.5 - 1.0
+          );
+          const sweepEnv =
+            smootherstep(THREE.MathUtils.clamp(introTimer / 0.35, 0, 1)) *
+            (1.0 - smootherstep(THREE.MathUtils.clamp((introTimer - 2.15) / 1.05, 0, 1)));
+          specularSweepLight.intensity = 3.8 * sweepEnv;
+
+          // Counter-sweeping rim light gliding over the roof edge, A-pillars & mirrors
+          const rimAngle = THREE.MathUtils.lerp(Math.PI * 0.72, -Math.PI * 0.25, sweepEase);
+          rimLight.position.set(
+            Math.sin(rimAngle) * 7.2,
+            THREE.MathUtils.lerp(5.8, 3.6, sweepEase),
+            Math.cos(rimAngle) * 5.8
+          );
+
+          // Key & glamour lights arc from grazing front-left into resting studio positions
+          const keySweep = smootherstep(THREE.MathUtils.clamp((introTimer - 0.65) / 2.4, 0, 1));
+          keyLight.position.set(
+            THREE.MathUtils.lerp(-6.8, 5.0, keySweep),
+            THREE.MathUtils.lerp(3.0, 8.0, keySweep),
+            THREE.MathUtils.lerp(4.2, 6.0, keySweep)
+          );
+          goldGlamourLight.position.set(
+            THREE.MathUtils.lerp(6.0, -4.8, keySweep),
+            THREE.MathUtils.lerp(1.8, 2.4, keySweep),
+            THREE.MathUtils.lerp(3.5, 5.2, keySweep)
+          );
+          shadowNeedsUpdateRef.current = true;
+        } else {
+          specularSweepLight.intensity = 0.0;
+          keyLight.position.set(
+            THREE.MathUtils.lerp(keyLight.position.x, 5, 0.12),
+            THREE.MathUtils.lerp(keyLight.position.y, 8, 0.12),
+            THREE.MathUtils.lerp(keyLight.position.z, 6, 0.12)
+          );
+          rimLight.position.set(
+            THREE.MathUtils.lerp(rimLight.position.x, -6, 0.12),
+            THREE.MathUtils.lerp(rimLight.position.y, 4, 0.12),
+            THREE.MathUtils.lerp(rimLight.position.z, -5, 0.12)
+          );
+          goldGlamourLight.position.set(
+            THREE.MathUtils.lerp(goldGlamourLight.position.x, -4.8, 0.12),
+            THREE.MathUtils.lerp(goldGlamourLight.position.y, 2.4, 0.12),
+            THREE.MathUtils.lerp(goldGlamourLight.position.z, 5.2, 0.12)
+          );
+        }
+
+        if (lightReveal < 0.999) {
+          scene.environmentIntensity = THREE.MathUtils.lerp(0.24, 1.0, lightReveal);
+          renderer.toneMappingExposure = THREE.MathUtils.lerp(0.95, tgt.exposure, lightReveal);
+          keyLight.intensity = THREE.MathUtils.lerp(0.05, tgt.keyInt, lightReveal);
+          keyLight.color.copy(tgt.keyCol);
+          rimLight.intensity = THREE.MathUtils.lerp(2.65, tgt.rimInt, lightReveal);
+          rimLight.color.copy(silhouetteRimCol).lerp(tgt.rimCol, lightReveal);
+          goldGlamourLight.intensity = THREE.MathUtils.lerp(0.0, tgt.goldInt, lightReveal);
+          crimsonAccentLight.intensity = THREE.MathUtils.lerp(0.0, tgt.crimsonInt, lightReveal);
+          hemiLight.intensity = THREE.MathUtils.lerp(0.03, tgt.hemiInt, lightReveal);
+          shMat.opacity = THREE.MathUtils.lerp(0.15, tgt.shadowOp, lightReveal);
+          if (scene.background instanceof THREE.Color) {
+            scene.background.copy(silhouetteDarkCol).lerp(tgt.bgCol, lightReveal);
+          }
+          if (scene.fog instanceof THREE.FogExp2) {
+            scene.fog.color.copy(silhouetteDarkCol).lerp(tgt.bgCol, lightReveal);
+          }
+          studioFloorMat.uniforms.uPoolColor.value.copy(silhouetteFloorCol).lerp(targetPool, lightReveal);
+          studioFloorMat.uniforms.uEdgeColor.value.copy(silhouetteDarkCol).lerp(tgt.bgCol, lightReveal);
+        } else {
+          scene.environmentIntensity = 1.0;
         }
 
         // Guns deploy in front view (1.3s-2.2s), fire as camera rotation starts (2.2s-4.6s), and retract after rotation finishes (5.2s-6.1s)
@@ -2773,6 +2930,8 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
 
       camera.position.copy(introCamPos);
       controls.target.copy(introCamTarget);
+    } else if (scene.environmentIntensity !== 1.0) {
+      scene.environmentIntensity = 1.0;
     }
 
     // Apply or restore temporary Full X-Ray intro materialization (all meshes transparent in X-Ray -> 1.0 full render)

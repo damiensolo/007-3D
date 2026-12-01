@@ -95,11 +95,12 @@ export function App() {
     nonce: number;
   } | null>(null);
 
-  // Background soundtrack state (off by default; user-controlled)
+  // Background soundtrack state (auto-starts on intro load; unlocks on first interaction if browser blocks autoplay)
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [isMutedAudio, setIsMutedAudio] = useState(false);
   const [audioVolume, setAudioVolume] = useState(0.45);
+  const userPausedAudioRef = useRef(false);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -107,6 +108,45 @@ export function App() {
     audio.volume = audioVolume;
     audio.muted = isMutedAudio;
   }, [audioVolume, isMutedAudio]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.volume = audioVolume;
+    audio.muted = isMutedAudio;
+
+    let unlocked = false;
+    const tryStartAudio = () => {
+      if (unlocked || userPausedAudioRef.current) return;
+      audio
+        .play()
+        .then(() => {
+          unlocked = true;
+          setIsPlayingAudio(true);
+        })
+        .catch(() => {
+          // Browser autoplay policy blocked unmuted audio; will retry on first user gesture
+        });
+    };
+
+    tryStartAudio();
+
+    const handleFirstGesture = () => {
+      tryStartAudio();
+      if (unlocked) {
+        window.removeEventListener('pointerdown', handleFirstGesture);
+        window.removeEventListener('keydown', handleFirstGesture);
+      }
+    };
+
+    window.addEventListener('pointerdown', handleFirstGesture);
+    window.addEventListener('keydown', handleFirstGesture);
+    return () => {
+      window.removeEventListener('pointerdown', handleFirstGesture);
+      window.removeEventListener('keydown', handleFirstGesture);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleSelectAndPlayIntro = useCallback(
     (mode: IntroMode) => {
@@ -146,9 +186,11 @@ const togglePlayAudio = () => {
   const audio = audioRef.current;
   if (!audio) return;
   if (isPlayingAudio) {
+    userPausedAudioRef.current = true;
     audio.pause();
     setIsPlayingAudio(false);
   } else {
+    userPausedAudioRef.current = false;
     audio
       .play()
       .then(() => setIsPlayingAudio(true))
@@ -449,7 +491,7 @@ return (
       ref={audioRef}
       src="/audio/soundtrack.mp3"
       loop
-      preload="none"
+      preload="auto"
       onPlay={() => setIsPlayingAudio(true)}
       onPause={() => setIsPlayingAudio(false)}
     />
@@ -504,10 +546,10 @@ return (
       title="Background Soundtrack (Pixabay Free License · Auto-Loop)"
     >
       <div className="hidden md:flex items-center gap-1 pr-1 border-r border-[#F4F1EA]/15" aria-hidden="true">
-        <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF37]" />
-        <span className="w-1.5 h-1.5 rounded-full bg-[#C42B2B]" />
-        <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8]" />
-        <span className="w-1.5 h-1.5 rounded-full bg-[#F4F1EA]" />
+        <span className="w-1.5 h-1.5 rounded-full bg-[#a29f8d]" />
+        <span className="w-1.5 h-1.5 rounded-full bg-[#832515]" />
+        <span className="w-1.5 h-1.5 rounded-full bg-[#774074]" />
+        <span className="w-1.5 h-1.5 rounded-full bg-[#5396a5]" />
       </div>
 
       <button
@@ -706,9 +748,9 @@ return (
               DB5 // GOLDFINGER ATLAS
             </span>
             <span className="flex items-center gap-1 ml-1" aria-hidden="true">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF37]" />
-              <span className="w-1.5 h-1.5 rounded-full bg-[#C42B2B]" />
-              <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8]" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[#a29f8d]" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[#832515]" />
+              <span className="w-1.5 h-1.5 rounded-full bg-[#509279]" />
             </span>
           </div>
           <h1 className="font-display-bj text-base font-bold tracking-[0.06em] text-[#F4F1EA] mt-1.5">
