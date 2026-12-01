@@ -261,20 +261,131 @@ input[type='range'].gf-slider-orange::-webkit-slider-thumb:hover {
 /* 007 Opening Title Sequence Animations (Binder × Brownjohn × Kleinman) */
 @keyframes dr-no-dot-pop {
   0% {
-    transform: scale(0.2);
+    transform: scale3d(0.2, 0.2, 1);
     opacity: 0;
   }
   28% {
-    transform: scale(1.08);
+    transform: scale3d(1.08, 1.08, 1);
     opacity: 0.95;
   }
   70% {
-    transform: scale(0.96);
+    transform: scale3d(0.96, 0.96, 1);
     opacity: 0.88;
   }
   100% {
-    transform: scale(1.18);
+    transform: scale3d(1.18, 1.18, 1);
     opacity: 0;
+  }
+}
+
+/* 1962 Dr. No × 007 SPYSCAPE Architectural Dot-Matrix & Optical Rack-Focus Keyframes */
+@keyframes spyscape-dot-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes spyscape-title-focus {
+  0% {
+    opacity: 0;
+    filter: blur(20px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0px);
+  }
+}
+
+@keyframes spyscape-copy-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.spyscape-dots-wrap {
+  position: fixed;
+  inset: 0;
+  background-color: #000000;
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-end;
+  align-items: flex-end;
+  overflow: hidden;
+  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+.spyscape-dots-wrap.is-exiting {
+  opacity: 0;
+  transform: translate3d(0, -4vh, 0);
+  pointer-events: none;
+}
+
+.spyscape-dots-block {
+  width: 65vw;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-content: flex-end;
+  padding-bottom: 20px;
+  position: relative;
+}
+
+.spyscape-dot {
+  width: 10vw;
+  height: 10vw;
+  border-radius: 50%;
+  margin: 0.25vw;
+  border: 0;
+  box-shadow: none;
+  flex-shrink: 0;
+  transition: background-color 0.65s ease-in-out, opacity 0.14s linear;
+  will-change: opacity, background-color;
+}
+
+.spyscape-big-dot {
+  width: 20.5vw;
+  height: 20.5vw;
+  border-radius: 50%;
+  margin: 0.25vw;
+  border: 0;
+  box-shadow: none;
+  flex-shrink: 0;
+  transition: opacity 0.14s linear;
+  will-change: opacity;
+}
+
+.spyscape-title-focus {
+  animation: spyscape-title-focus 0.62s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: filter, opacity;
+}
+
+.spyscape-copy-in {
+  animation: spyscape-copy-in 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@media (max-width: 991px) {
+  .spyscape-dots-block {
+    width: 68vw;
+    transform: scale(1.15);
+    transform-origin: bottom right;
+  }
+}
+
+@media (max-width: 640px) {
+  .spyscape-dots-block {
+    width: 76vw;
+    transform: scale(1.22);
+    transform-origin: bottom right;
   }
 }
 

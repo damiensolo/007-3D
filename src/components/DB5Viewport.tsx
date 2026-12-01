@@ -54,6 +54,7 @@ interface DB5ViewportProps {
   filmLook?: FilmLookMode;
   introMode?: IntroMode;
   introActive?: boolean;
+  preludeActive?: boolean;
   introReplayNonce?: number;
   cameraTargetRequest: { position: [number, number, number]; target: [number, number, number]; nonce: number } | null;
   onPartsLoaded: (parts: DB5Part[], loadError?: string) => void;
@@ -310,6 +311,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
   filmLook = 'subtle',
   introMode = 'explode',
   introActive = false,
+  preludeActive = false,
   introReplayNonce = 0,
   cameraTargetRequest,
   onPartsLoaded,
@@ -335,6 +337,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
   const filmLookRef = useRef<FilmLookMode>(filmLook);
   const introModeRef = useRef<IntroMode>(introMode);
   const introActiveRef = useRef(introActive);
+  const preludeActiveRef = useRef(preludeActive);
   const introReplayNonceRef = useRef(introReplayNonce);
 
   explodeRef.current = explode;
@@ -351,6 +354,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
   filmLookRef.current = filmLook;
   introModeRef.current = introMode;
   introActiveRef.current = introActive;
+  preludeActiveRef.current = preludeActive;
   introReplayNonceRef.current = introReplayNonce;
 
   const partsRef = useRef<InternalPart[]>([]);
@@ -2008,8 +2012,9 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
 
           // Extract the original 3-eared Borrani knock-off spinners from the rear wire wheels (Ani_Wheel_BL44 & Ani_Disc_Scale_BR6)
           // while leaving the inner splined wheel hub barrel (Comp 63/64) and all 72 wire spokes attached to the wheel!
-          const leftSpinnerPivotPos = new THREE.Vector3(0.8175, 0.3582, -1.0177);
-          const rightSpinnerPivotPos = new THREE.Vector3(-0.8177, 0.3585, -1.0181);
+          // Measure wheel hub center dynamically from each rimMesh's live world bounding box so grounding adjustments never desync the spin axis.
+          const leftSpinnerPivotPos = new THREE.Vector3(0.8175, 0.3382, -1.0177);
+          const rightSpinnerPivotPos = new THREE.Vector3(-0.8177, 0.3385, -1.0181);
           const leftSpinnerMeshes: THREE.Mesh[] = [];
           const rightSpinnerMeshes: THREE.Mesh[] = [];
 
@@ -2021,10 +2026,18 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
             if (!posAttr) continue;
 
             rimMesh.updateMatrixWorld(true);
+            const rimBox = computeFastMeshBox(rimMesh);
+            const rimCenter = new THREE.Vector3();
+            rimBox.getCenter(rimCenter);
+
+            const isLeftWheel = rimMesh.name.toLowerCase().includes('bl44');
+            const pivotPos = isLeftWheel ? leftSpinnerPivotPos : rightSpinnerPivotPos;
+            pivotPos.set(isLeftWheel ? 0.8175 : -0.8177, rimCenter.y, rimCenter.z);
+
             const rme = rimMesh.matrixWorld.elements;
             const normalMat = new THREE.Matrix3().getNormalMatrix(rimMesh.matrixWorld);
             const vCount = posAttr.count;
-            // Only vertices with |x| >= 0.8165 && r < 0.095 can belong to the outer knock-off spinner component.
+            // Only vertices with |x| >= 0.8165 && r < 0.095 around the live wheel hub center can belong to the outer knock-off spinner component.
             // Pre-filter vertices in a flat typed array and only weld candidate vertices at |x| >= 0.8160 && r < 0.096 (~350 verts instead of 25,000)
             const vEligible = new Uint8Array(vCount);
             const candWx = new Float32Array(vCount);
@@ -2040,7 +2053,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
               if (absX < 0.8160) continue;
               const wy = rme[1] * lx + rme[5] * ly + rme[9] * lz + rme[13];
               const wz = rme[2] * lx + rme[6] * ly + rme[10] * lz + rme[14];
-              const r = Math.hypot(wy - 0.3583, wz - -1.0179);
+              const r = Math.hypot(wy - rimCenter.y, wz - rimCenter.z);
               if (r >= 0.096) continue;
               candWx[vi] = wx;
               candWy[vi] = wy;
@@ -2112,8 +2125,6 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
               }
             }
 
-            const isLeftWheel = rimMesh.name.toLowerCase().includes('bl44');
-            const pivotPos = isLeftWheel ? leftSpinnerPivotPos : rightSpinnerPivotPos;
             const spinnerTris: Array<[number, number, number]> = [];
             const keptRimIdx: number[] = [];
 
@@ -2519,6 +2530,8 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
       let currentRightDoorOpen = 0;
       let currentHoodOpen = 0;
       let prevIntroActive = false;
+      let prevPreludeActive = preludeActiveRef.current;
+      let preludeParkedFrameRendered = false;
       let prevIntroNonce = introReplayNonceRef.current;
       let introTimer = 0;
       let xrayWasApplied = false;
@@ -2534,6 +2547,62 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
       const animate = () => {
         animId = requestAnimationFrame(animate);
         frameCount += 1;
+
+        // While the full-screen 1962 Dr. No optical-print prelude is active, park the DB5 cleanly at the exact
+        // starting pose once and skip 3D rendering so 0% GPU/CPU is burned behind the opaque dot curtain.
+        if (preludeActiveRef.current && partsRef.current.length > 0) {
+          introTimer = 0;
+          prevPreludeActive = true;
+          if (!preludeParkedFrameRendered) {
+            const mode = introModeRef.current;
+            if (mode === 'explode') {
+              camera.position.set(4.95, 0.76, 0);
+              controls.target.set(0, 0.62, 0);
+            } else if (mode === 'hero') {
+              camera.position.set(0, 0.55, 3.25);
+              controls.target.set(0, 0.52, 0.75);
+            } else if (mode === 'xray') {
+              camera.position.set(Math.sin(-2.35) * 5.25, 1.22, Math.cos(-2.35) * 5.25);
+              controls.target.set(0, 0.65, 0);
+            } else {
+              camera.position.set(4.2, 2.0, 4.6);
+              controls.target.set(0, 0.65, 0);
+            }
+            controls.update();
+            currentExplode = 0;
+            activeExplodeAmount = 0;
+            prevExplodeWasZero = true;
+            for (const part of partsRef.current) {
+              if (
+                part.subsystem !== 'qbranch_weapons' &&
+                part.subsystem !== 'qbranch_cockpit' &&
+                part.subsystem !== 'qbranch_gadgets'
+              ) {
+                part.mesh.position.copy(part.basePosition);
+              }
+            }
+            for (const comp of companionPartsRef.current) {
+              comp.mesh.position.copy(comp.basePosition);
+            }
+            for (const rig of gunRigsRef.current) {
+              updateBrowningGunRig(rig, 0, false, 0, false);
+            }
+            renderer.shadowMap.needsUpdate = true;
+            renderer.render(scene, camera);
+            preludeParkedFrameRendered = true;
+          }
+          return;
+        }
+
+        if (prevPreludeActive && !preludeActiveRef.current) {
+          prevPreludeActive = false;
+          preludeParkedFrameRendered = false;
+          clock.start();
+          introTimer = 0;
+          prevIntroActive = introActiveRef.current;
+          prevIntroNonce = introReplayNonceRef.current;
+        }
+
         const dt = clock.getDelta();
         const elapsed = clock.elapsedTime;
 

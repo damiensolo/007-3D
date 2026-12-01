@@ -44,8 +44,13 @@ export function App() {
   const [parts, setParts] = useState<DB5Part[]>([]);
   const [loading, setLoading] = useState(true);
   const [showTitles, setShowTitles] = useState(true);
+  const [preludeActive, setPreludeActive] = useState(true);
   const [introUiReady, setIntroUiReady] = useState(false);
+  const handlePreludeComplete = useCallback(() => {
+    setPreludeActive(false);
+  }, []);
   const handleTitlesComplete = useCallback(() => {
+    setPreludeActive(false);
     setIntroUiReady(true);
     setShowTitles(false);
   }, []);
@@ -113,11 +118,12 @@ export function App() {
     (mode: IntroMode) => {
       setIntroMode(mode);
       setIntroReplayNonce((n) => n + 1);
+      setPreludeActive(loading || mode === 'explode');
       setIntroUiReady(false);
       playBondSfx('titles-sting', audioVolume, isMutedAudio);
       setShowTitles(true);
     },
-    [audioVolume, isMutedAudio]
+    [audioVolume, isMutedAudio, loading]
   );
 
   const handleCycleIntroMode = useCallback(() => {
@@ -597,12 +603,7 @@ return (
       </button>
 
       <button
-        onClick={() => {
-          setIntroReplayNonce((n) => n + 1);
-          setIntroUiReady(false);
-          playBondSfx('titles-sting', audioVolume, isMutedAudio);
-          setShowTitles(true);
-        }}
+        onClick={() => handleSelectAndPlayIntro(introMode)}
         className="flex items-center gap-1 px-1.5 py-0.5 rounded-[1px] font-mono-bj text-[10px] font-bold uppercase tracking-wider text-[#D4AF37] border border-[#D4AF37]/40 hover:bg-[#D4AF37] hover:text-[#050505] transition cursor-pointer"
         title="Replay Selected 007 Opening Intro"
       >
@@ -625,6 +626,7 @@ return (
       filmLook={filmLook}
       introMode={introMode}
       introActive={showTitles}
+      preludeActive={showTitles && preludeActive}
       introReplayNonce={introReplayNonce}
       cameraTargetRequest={cameraTargetRequest}
       onPartsLoaded={handlePartsLoaded}
@@ -634,15 +636,18 @@ return (
       onCabinAction={handleCabinAction}
     />
 
-    {/* 007 Opening Title Sequence & Loader (A: Live 3D Explode, B: Live 3D Hero, C: Live 3D X-Ray, D: 1964 Classic) */}
+    {/* 007 Opening Title Sequence & Loader (A: Dr. No Prelude -> Live 3D Explode, B: Live 3D Hero, C: Live 3D X-Ray, D: 1964 Classic) */}
     {showTitles && (
       <BondTitleSequence
         introMode={introMode}
+        introReplayNonce={introReplayNonce}
         loading={loading}
         loadProgress={loadProgress}
+        preludeActive={preludeActive}
         isPlayingAudio={isPlayingAudio}
         onToggleAudio={togglePlayAudio}
         onSelectIntroMode={handleSelectAndPlayIntro}
+        onPreludeComplete={handlePreludeComplete}
         onComplete={handleTitlesComplete}
       />
     )}
