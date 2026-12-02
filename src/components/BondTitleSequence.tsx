@@ -446,6 +446,7 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
           <div className="flex items-center gap-2">
             <button
               onClick={onToggleAudio}
+              data-audio-toggle="true"
               className={`flex items-center gap-2 px-3 py-1.5 rounded-[1px] font-mono-bj text-[10px] font-bold uppercase tracking-[0.18em] border transition cursor-pointer ${
                 isPlayingAudio
                   ? 'bg-[#D4AF37] text-[#050505] border-[#D4AF37]'
@@ -663,6 +664,7 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
         <div className="flex items-center gap-2">
           <button
             onClick={onToggleAudio}
+            data-audio-toggle="true"
             className={`flex items-center gap-2 px-3 py-1.5 rounded-[1px] font-mono-bj text-[10px] font-bold uppercase tracking-[0.18em] border transition cursor-pointer ${
               isPlayingAudio
                 ? 'bg-[#D4AF37] text-[#050505] border-[#D4AF37]'

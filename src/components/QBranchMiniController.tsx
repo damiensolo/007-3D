@@ -526,15 +526,13 @@ export const QBranchMiniController: React.FC<QBranchMiniControllerProps> = ({
           }
         >
           <span>
-            {!qBranchState.gearCapOpen
-              ? 'FLIP CAP'
-              : qBranchState.wingGuns
-                ? isFiringGuns
-                  ? 'CEASE FIRE'
-                  : 'FIRE GUNS'
-                : qBranchState.seatEjected
-                  ? 'RESET SEAT'
-                  : 'EJECT SEAT'}
+            {qBranchState.wingGuns
+              ? isFiringGuns
+                ? 'CEASE FIRE'
+                : 'FIRE GUNS'
+              : qBranchState.seatEjected
+                ? 'RESET SEAT'
+                : 'EJECT SEAT'}
           </span>
         </button>
 

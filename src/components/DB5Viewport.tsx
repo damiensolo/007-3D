@@ -16,6 +16,7 @@ import {
   BumperOverRiderExtractData,
   BumperOverRiderSlot,
   createQBranchGadgetsRig,
+  ExhaustSmokeAnchor,
   PlateMountAnchors,
   QBranchGadgetsRig,
   updateQBranchGadgetsRig,
@@ -54,6 +55,7 @@ interface DB5ViewportProps {
   hoveredPartId: string | null;
   isolatedPartId: string | null;
   qBranchHighlight: boolean;
+  lightsOn?: boolean;
   filmLook?: FilmLookMode;
   introMode?: IntroMode;
   introActive?: boolean;
@@ -311,6 +313,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
   hoveredPartId,
   isolatedPartId,
   qBranchHighlight,
+  lightsOn = false,
   filmLook = 'subtle',
   introMode = 'explode',
   introActive = false,
@@ -337,6 +340,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
   const hoveredPartIdRef = useRef(hoveredPartId);
   const isolatedPartIdRef = useRef(isolatedPartId);
   const qBranchHighlightRef = useRef(qBranchHighlight);
+  const lightsOnRef = useRef(lightsOn);
   const filmLookRef = useRef<FilmLookMode>(filmLook);
   const introModeRef = useRef<IntroMode>(introMode);
   const introActiveRef = useRef(introActive);
@@ -354,6 +358,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
   hoveredPartIdRef.current = hoveredPartId;
   isolatedPartIdRef.current = isolatedPartId;
   qBranchHighlightRef.current = qBranchHighlight;
+  lightsOnRef.current = lightsOn;
   filmLookRef.current = filmLook;
   introModeRef.current = introMode;
   introActiveRef.current = introActive;
@@ -374,6 +379,10 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
   const rightDoorOpenRef = useRef(false);
   const hoodPivotRef = useRef<THREE.Group | null>(null);
   const hoodOpenRef = useRef(false);
+  const trunkPivotRef = useRef<THREE.Group | null>(null);
+  const trunkOpenRef = useRef(false);
+  const trunkButtonHitTargetRef = useRef<THREE.Mesh | null>(null);
+  const trunkButtonLocalPosRef = useRef<THREE.Vector3 | null>(null);
   const cameraGoalRef = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
@@ -457,7 +466,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
         } else if (qMode && part.isQBranch && !dimmedByIsolation) {
           mat.emissive.set('#d97706');
           mat.emissiveIntensity = 0.14;
-        } else {
+        } else if (!mat.userData.carLightActive) {
           mat.emissive.copy(mat.userData.origEmissive);
           mat.emissiveIntensity = mat.userData.origEmissiveIntensity;
         }
@@ -465,6 +474,9 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           mat.needsUpdate = true;
         }
       });
+    }
+    if (trunkButtonHitTargetRef.current && visibleSubsystems.has('hood_trunk')) {
+      pickable.push(trunkButtonHitTargetRef.current);
     }
     pickableMeshesRef.current = pickable;
   }, [visibleSubsystems, selectedPartId, hoveredPartId, isolatedPartId, qBranchHighlight]);
@@ -546,6 +558,29 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     specularSweepLight.position.set(-7.5, 4.5, -2.5);
     specularSweepLight.castShadow = false;
     scene.add(specularSweepLight);
+
+    // Interactive DB5 Headlights (SpotLights) & Rear Taillights (PointLights)
+    const carHeadlights: THREE.SpotLight[] = [];
+    for (const hx of [-0.635, 0.635]) {
+      const spot = new THREE.SpotLight(0xffe8b8, 0.0, 14, 0.42, 0.75, 1.6);
+      spot.position.set(hx, 0.725, 2.02);
+      spot.target.position.set(hx, 0.0, 8.8);
+      spot.castShadow = false;
+      scene.add(spot);
+      scene.add(spot.target);
+      carHeadlights.push(spot);
+    }
+    const carTaillights: THREE.PointLight[] = [];
+    for (const tx of [-0.635, 0.635]) {
+      const pt = new THREE.PointLight(0xff2a2a, 0.0, 3.6, 2.0);
+      pt.position.set(tx, 0.68, -2.24);
+      scene.add(pt);
+      carTaillights.push(pt);
+    }
+    const carLightMaterials: Array<{
+      mat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial;
+      kind: 'headlight_bulb' | 'headlight_glass' | 'taillight' | 'plate_light';
+    }> = [];
 
     const lookTargets: Record<
       FilmLookMode,
@@ -812,7 +847,8 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
         explodeRef.current < 0.02 &&
         !leftDoorOpenRef.current &&
         !rightDoorOpenRef.current &&
-        !hoodOpenRef.current;
+        !hoodOpenRef.current &&
+        !trunkOpenRef.current;
       if (skipInterior) {
         for (let i = 0; i < interiorReflectionSkipMeshes.length; i++) {
           const m = interiorReflectionSkipMeshes[i];
@@ -2204,7 +2240,8 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
         }
 
         // Measure exact live world-space coordinates of the twin rear exhaust tips (SK_Exhaust_101)
-        const exTipsBox = new THREE.Box3();
+        let exTipMinZ = Infinity;
+        const exTipVerts: THREE.Vector3[] = [];
         const exV = new THREE.Vector3();
         for (const exMesh of exhaustMeshes) {
           const posAttr = exMesh.geometry.attributes.position;
@@ -2213,18 +2250,64 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           for (let vi = 0; vi < posAttr.count; vi++) {
             exV.fromBufferAttribute(posAttr, vi).applyMatrix4(exMesh.matrixWorld);
             if (exV.z < -2.18) {
-              exTipsBox.expandByPoint(exV);
+              if (exV.z < exTipMinZ) exTipMinZ = exV.z;
+              exTipVerts.push(exV.clone());
             }
           }
         }
-        const exhaustAnchor = !exTipsBox.isEmpty()
-          ? {
-            innerPipeX: exTipsBox.min.x + (exTipsBox.max.x - exTipsBox.min.x) * 0.24,
-            outerPipeX: exTipsBox.min.x + (exTipsBox.max.x - exTipsBox.min.x) * 0.76,
-            pipeY: 0.5 * (exTipsBox.min.y + exTipsBox.max.y),
-            pipeTipZ: exTipsBox.min.z,
+        const tipBandVerts = exTipVerts.filter((v) => v.z < exTipMinZ + 0.035);
+        const clampBandVerts = exTipVerts.filter(
+          (v) => v.z >= exTipMinZ + 0.038 && v.z <= exTipMinZ + 0.098
+        );
+        let exhaustAnchor: ExhaustSmokeAnchor | undefined;
+        if (tipBandVerts.length > 0) {
+          let sumX = 0;
+          for (const v of tipBandVerts) sumX += v.x;
+          const midX = sumX / tipBandVerts.length;
+          const innerBox = new THREE.Box3();
+          const outerBox = new THREE.Box3();
+          for (const v of tipBandVerts) {
+            if (v.x < midX) innerBox.expandByPoint(v);
+            else outerBox.expandByPoint(v);
           }
-          : undefined;
+          if (!innerBox.isEmpty() && !outerBox.isEmpty()) {
+            const innerR = 0.5 * (innerBox.max.x - innerBox.min.x);
+            const outerR = 0.5 * (outerBox.max.x - outerBox.min.x);
+            const tipPipeY = 0.25 * (innerBox.min.y + innerBox.max.y + outerBox.min.y + outerBox.max.y);
+
+            let clampPipeY = tipPipeY;
+            let pipePitchX = 0;
+            if (clampBandVerts.length > 0) {
+              const clampBox = new THREE.Box3();
+              const rearHalfBox = new THREE.Box3();
+              const frontHalfBox = new THREE.Box3();
+              const midClampZ = exTipMinZ + 0.068;
+              for (const v of clampBandVerts) {
+                clampBox.expandByPoint(v);
+                if (v.z < midClampZ) rearHalfBox.expandByPoint(v);
+                else frontHalfBox.expandByPoint(v);
+              }
+              clampPipeY = 0.5 * (clampBox.min.y + clampBox.max.y);
+              if (!rearHalfBox.isEmpty() && !frontHalfBox.isEmpty()) {
+                const yRear = 0.5 * (rearHalfBox.min.y + rearHalfBox.max.y);
+                const yFront = 0.5 * (frontHalfBox.min.y + frontHalfBox.max.y);
+                const zRear = 0.5 * (rearHalfBox.min.z + rearHalfBox.max.z);
+                const zFront = 0.5 * (frontHalfBox.min.z + frontHalfBox.max.z);
+                pipePitchX = Math.atan2(yRear - yFront, Math.max(0.005, zFront - zRear));
+              }
+            }
+
+            exhaustAnchor = {
+              innerPipeX: 0.5 * (innerBox.min.x + innerBox.max.x),
+              outerPipeX: 0.5 * (outerBox.min.x + outerBox.max.x),
+              pipeY: tipPipeY,
+              clampPipeY,
+              pipePitchX,
+              pipeTipZ: exTipMinZ,
+              pipeRadius: Math.max(0.024, 0.5 * (innerR + outerR)),
+            };
+          }
+        }
 
         // Raycast exact live GLB surface anchors for Front & Rear Revolving Number Plates
         const plateRay = new THREE.Raycaster();
@@ -2506,6 +2589,76 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     hoodPivot.updateMatrixWorld(true);
     hoodPivotRef.current = hoodPivot;
 
+    // Create hinge pivot for rear-opening boot lid (trunk) at its front/top edge
+    const trunkBox = new THREE.Box3();
+    for (const tm of trunkMeshes) {
+      trunkBox.expandByObject(tm);
+    }
+    const trunkPivot = new THREE.Group();
+    trunkPivot.name = 'TrunkHingePivot';
+    if (!trunkBox.isEmpty()) {
+      trunkPivot.position.set(0, trunkBox.max.y - 0.015, trunkBox.max.z - 0.025);
+    } else {
+      trunkPivot.position.set(0, 0.90, -1.58);
+    }
+    scene.add(trunkPivot);
+    trunkPivot.updateMatrixWorld(true);
+    trunkPivotRef.current = trunkPivot;
+
+    // Attach the rear revolving number plate assembly to the trunk lid so it swings up with the boot
+    trunkPivot.attach(gadgetsRig.rearPlateGroup);
+
+    // Dedicated clickable hit-target over the small trunk press-button lock below the rear plate (never on the DB5 badge)
+    const btnBox = new THREE.Box3();
+    const btnV = new THREE.Vector3();
+    for (const tm of trunkMeshes) {
+      if (!tm.name.toLowerCase().includes('mi_exhaust_010')) continue;
+      const posAttr = tm.geometry.attributes.position;
+      if (!posAttr) continue;
+      tm.updateMatrixWorld(true);
+      for (let vi = 0; vi < posAttr.count; vi++) {
+        btnV.fromBufferAttribute(posAttr, vi).applyMatrix4(tm.matrixWorld);
+        if (Math.abs(btnV.x) < 0.04 && btnV.y > 0.51 && btnV.y < 0.61 && btnV.z < -2.14) {
+          btnBox.expandByPoint(btnV);
+        }
+      }
+    }
+    const btnCenter = !btnBox.isEmpty()
+      ? btnBox.getCenter(new THREE.Vector3())
+      : new THREE.Vector3(0, 0.560, -2.185);
+    const trunkButtonHitTarget = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.028, 0.028, 0.024, 16),
+      new THREE.MeshBasicMaterial({
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      })
+    );
+    trunkButtonHitTarget.rotation.x = Math.PI / 2;
+    trunkButtonHitTarget.position.set(btnCenter.x, btnCenter.y, btnCenter.z - 0.010);
+    trunkButtonHitTarget.userData.panelToggle = 'trunk';
+    trunkPivot.attach(trunkButtonHitTarget);
+    trunkButtonHitTargetRef.current = trunkButtonHitTarget;
+    trunkButtonLocalPosRef.current = trunkButtonHitTarget.position.clone();
+    pickableMeshesRef.current.push(trunkButtonHitTarget);
+
+    const seenCarLightMats = new Set<THREE.Material>();
+    const registerCarLightMat = (
+      mesh: THREE.Mesh,
+      kind: 'headlight_bulb' | 'headlight_glass' | 'taillight' | 'plate_light'
+    ) => {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        if (
+          (m instanceof THREE.MeshStandardMaterial || m instanceof THREE.MeshPhysicalMaterial) &&
+          !seenCarLightMats.has(m)
+        ) {
+          seenCarLightMats.add(m);
+          carLightMaterials.push({ mat: m, kind });
+        }
+      }
+    };
+
     const tmpDoorQuat = new THREE.Quaternion();
     const tmpDoorScale = new THREE.Vector3();
     const tmpDoorPos = new THREE.Vector3();
@@ -2531,6 +2684,29 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
         hoodPivot.attach(part.mesh);
         part.basePosition.copy(part.mesh.position);
         part.mesh.userData.panelToggle = 'hood';
+      } else if (part.subsystem === 'hood_trunk' && lowerMeshName.includes('sk_trunk_101')) {
+        if (part.mesh.parent) {
+          part.mesh.parent.matrixWorld.decompose(tmpDoorPos, tmpDoorQuat, tmpDoorScale);
+          part.explodeOffset.multiply(tmpDoorScale).applyQuaternion(tmpDoorQuat);
+        }
+        trunkPivot.attach(part.mesh);
+        part.basePosition.copy(part.mesh.position);
+        if (lowerMeshName.includes('mi_exhaust_008') || lowerMeshName.includes('mi_light1')) {
+          registerCarLightMat(part.mesh, 'plate_light');
+        }
+      } else if (lowerMeshName.includes('sm_light_f_101')) {
+        if (lowerMeshName.includes('glass_l')) {
+          registerCarLightMat(part.mesh, 'headlight_glass');
+        } else if (lowerMeshName.includes('mi_light1') || lowerMeshName.includes('mi_light_003')) {
+          registerCarLightMat(part.mesh, 'headlight_bulb');
+        }
+      } else if (
+        lowerMeshName.includes('sm_light_b_101') ||
+        lowerMeshName.includes('taillight')
+      ) {
+        if (lowerMeshName.includes('mi_light1') || lowerMeshName.includes('glass_l') || lowerMeshName.includes('taillight')) {
+          registerCarLightMat(part.mesh, 'taillight');
+        }
       }
       // Pre-initialize material userData so hover/selection/xray never lazy-clones during animation
       for (const mat of part.originalMaterials) {
@@ -2725,7 +2901,10 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
       lastHoverRayTime = performance.now();
       const hitObj = getHit(latestHoverClientX, latestHoverClientY)?.object ?? null;
       const hitId = (hitObj?.userData.partId as string) || null;
-      renderer.domElement.style.cursor = hitId ? 'pointer' : 'grab';
+      const hasInteractiveAction = Boolean(
+        hitId || hitObj?.userData.panelToggle || hitObj?.userData.doorHandleSide
+      );
+      renderer.domElement.style.cursor = hasInteractiveAction ? 'pointer' : 'grab';
       if (hitId !== lastHoveredId || hitId !== null) {
         lastHoveredId = hitId;
         onHoverPart(hitId, hitId ? { x: latestHoverClientX, y: latestHoverClientY } : undefined);
@@ -2751,10 +2930,28 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
       }
       return;
     }
-    const panelToggle = hitObj?.userData.panelToggle as 'hood' | undefined;
+    const panelToggle = hitObj?.userData.panelToggle as 'hood' | 'trunk' | undefined;
     if (panelToggle === 'hood') {
       hoodOpenRef.current = !hoodOpenRef.current;
       return;
+    }
+    if (panelToggle === 'trunk') {
+      trunkOpenRef.current = !trunkOpenRef.current;
+      return;
+    }
+    if (
+      hit &&
+      hitObj &&
+      trunkPivotRef.current &&
+      trunkButtonLocalPosRef.current &&
+      hitObj.name.toLowerCase().includes('sk_trunk_101') &&
+      !hitObj.name.toLowerCase().includes('mi_logo1')
+    ) {
+      const localHit = trunkPivotRef.current.worldToLocal(hit.point.clone());
+      if (localHit.distanceTo(trunkButtonLocalPosRef.current) < 0.05) {
+        trunkOpenRef.current = !trunkOpenRef.current;
+        return;
+      }
     }
     const hitId = (hitObj?.userData.partId as string) || null;
     const cabinAction = hitObj?.userData.cabinAction as CabinSubPart['action'] | undefined;
@@ -2797,6 +2994,8 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
   let currentLeftDoorOpen = 0;
   let currentRightDoorOpen = 0;
   let currentHoodOpen = 0;
+  let currentTrunkOpen = 0;
+  let currentLightsOn = 0;
   let prevIntroActive = false;
   let prevPreludeActive = preludeActiveRef.current;
   let preludeParkedFrameRendered = false;
@@ -3165,17 +3364,20 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
       }
     }
 
-    // Smoothly swing left & right doors and forward-hinged hood open/closed around their hinges
+    // Smoothly swing left & right doors, forward-hinged hood, and rear trunk open/closed around their hinges
     const targetLeftDoor = leftDoorOpenRef.current ? 1 : 0;
     const targetRightDoor = rightDoorOpenRef.current ? 1 : 0;
     const targetHood = hoodOpenRef.current ? 1 : 0;
+    const targetTrunk = trunkOpenRef.current ? 1 : 0;
     const panelsMoving =
       Math.abs(targetLeftDoor - currentLeftDoorOpen) > 0.0001 ||
       Math.abs(targetRightDoor - currentRightDoorOpen) > 0.0001 ||
-      Math.abs(targetHood - currentHoodOpen) > 0.0001;
+      Math.abs(targetHood - currentHoodOpen) > 0.0001 ||
+      Math.abs(targetTrunk - currentTrunkOpen) > 0.0001;
     currentLeftDoorOpen += (targetLeftDoor - currentLeftDoorOpen) * 0.1;
     currentRightDoorOpen += (targetRightDoor - currentRightDoorOpen) * 0.1;
     currentHoodOpen += (targetHood - currentHoodOpen) * 0.1;
+    currentTrunkOpen += (targetTrunk - currentTrunkOpen) * 0.1;
     if (Math.abs(targetLeftDoor - currentLeftDoorOpen) < 0.0005) {
       currentLeftDoorOpen = targetLeftDoor;
     }
@@ -3185,6 +3387,9 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     if (Math.abs(targetHood - currentHoodOpen) < 0.0005) {
       currentHoodOpen = targetHood;
     }
+    if (Math.abs(targetTrunk - currentTrunkOpen) < 0.0005) {
+      currentTrunkOpen = targetTrunk;
+    }
     if (leftDoorPivotRef.current) {
       leftDoorPivotRef.current.rotation.y = -currentLeftDoorOpen * (Math.PI * 0.36);
     }
@@ -3193,6 +3398,46 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     }
     if (hoodPivotRef.current) {
       hoodPivotRef.current.rotation.x = currentHoodOpen * (Math.PI * 0.25);
+    }
+    if (trunkPivotRef.current) {
+      trunkPivotRef.current.rotation.x = currentTrunkOpen * (Math.PI * 0.28);
+    }
+
+    // Smoothly toggle DB5 headlights, taillights & plate lamp
+    const targetLights = lightsOnRef.current ? 1 : 0;
+    if (Math.abs(targetLights - currentLightsOn) > 0.0001) {
+      currentLightsOn += (targetLights - currentLightsOn) * 0.16;
+      if (Math.abs(targetLights - currentLightsOn) < 0.001) {
+        currentLightsOn = targetLights;
+      }
+      for (const spot of carHeadlights) {
+        spot.intensity = currentLightsOn * 14.0;
+      }
+      for (const pt of carTaillights) {
+        pt.intensity = currentLightsOn * 2.8;
+      }
+      const lightsActive = currentLightsOn > 0.01;
+      for (const item of carLightMaterials) {
+        item.mat.userData.carLightActive = lightsActive;
+        if (lightsActive) {
+          if (item.kind === 'headlight_bulb') {
+            item.mat.emissive.setHex(0xfff1d0);
+            item.mat.emissiveIntensity = currentLightsOn * 2.4;
+          } else if (item.kind === 'headlight_glass') {
+            item.mat.emissive.setHex(0xffe8b8);
+            item.mat.emissiveIntensity = currentLightsOn * 0.65;
+          } else if (item.kind === 'taillight') {
+            item.mat.emissive.setHex(0xef4444);
+            item.mat.emissiveIntensity = currentLightsOn * 1.8;
+          } else {
+            item.mat.emissive.setHex(0xfde68a);
+            item.mat.emissiveIntensity = currentLightsOn * 1.4;
+          }
+        } else if (item.mat.userData.origEmissive) {
+          item.mat.emissive.copy(item.mat.userData.origEmissive);
+          item.mat.emissiveIntensity = item.mat.userData.origEmissiveIntensity ?? 1;
+        }
+      }
     }
 
     // Smoothly lerp explode factor first so gunRigs and floor reflection culling see the exact same frame state

@@ -76,6 +76,7 @@ export function App() {
   );
   const [activePresetId, setActivePresetId] = useState<string>('assembled');
   const [qBranchHighlight, setQBranchHighlight] = useState(false);
+  const [lightsOn, setLightsOn] = useState(false);
 
   const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
   const [hoveredPartId, setHoveredPartId] = useState<string | null>(null);
@@ -116,34 +117,61 @@ export function App() {
     audio.muted = isMutedAudio;
 
     let unlocked = false;
+    let disposed = false;
+
+    const cleanupListeners = () => {
+      window.removeEventListener('pointerdown', handleFirstGesture, true);
+      window.removeEventListener('keydown', handleFirstGesture, true);
+      window.removeEventListener('touchstart', handleFirstGesture, true);
+      audio.removeEventListener('canplay', handleCanPlay);
+    };
+
     const tryStartAudio = () => {
-      if (unlocked || userPausedAudioRef.current) return;
+      if (disposed || unlocked || userPausedAudioRef.current) return;
+      if (!audio.paused) {
+        unlocked = true;
+        setIsPlayingAudio(true);
+        cleanupListeners();
+        return;
+      }
       audio
         .play()
         .then(() => {
+          if (disposed) return;
           unlocked = true;
           setIsPlayingAudio(true);
+          cleanupListeners();
         })
         .catch(() => {
           // Browser autoplay policy blocked unmuted audio; will retry on first user gesture
         });
     };
 
-    tryStartAudio();
-
-    const handleFirstGesture = () => {
+    const handleCanPlay = () => {
       tryStartAudio();
-      if (unlocked) {
-        window.removeEventListener('pointerdown', handleFirstGesture);
-        window.removeEventListener('keydown', handleFirstGesture);
-      }
     };
 
-    window.addEventListener('pointerdown', handleFirstGesture);
-    window.addEventListener('keydown', handleFirstGesture);
+    const handleFirstGesture = (e: Event) => {
+      // If user clicked the explicit Audio toggle button, let onClick handle it without double-toggling
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('[data-audio-toggle="true"]')) {
+        return;
+      }
+      tryStartAudio();
+    };
+
+    if (audio.readyState === 0) {
+      audio.load();
+    }
+    tryStartAudio();
+
+    audio.addEventListener('canplay', handleCanPlay);
+    window.addEventListener('pointerdown', handleFirstGesture, true);
+    window.addEventListener('keydown', handleFirstGesture, true);
+    window.addEventListener('touchstart', handleFirstGesture, true);
     return () => {
-      window.removeEventListener('pointerdown', handleFirstGesture);
-      window.removeEventListener('keydown', handleFirstGesture);
+      disposed = true;
+      cleanupListeners();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -155,6 +183,9 @@ export function App() {
       setPreludeActive(loading || mode === 'explode');
       setIntroUiReady(false);
       playBondSfx('titles-sting', audioVolume, isMutedAudio);
+      if (!userPausedAudioRef.current && audioRef.current?.paused) {
+        audioRef.current.play().then(() => setIsPlayingAudio(true)).catch(() => { });
+      }
       setShowTitles(true);
     },
     [audioVolume, isMutedAudio, loading]
@@ -185,7 +216,7 @@ export function App() {
 const togglePlayAudio = () => {
   const audio = audioRef.current;
   if (!audio) return;
-  if (isPlayingAudio) {
+  if (!audio.paused) {
     userPausedAudioRef.current = true;
     audio.pause();
     setIsPlayingAudio(false);
@@ -235,12 +266,6 @@ isFiringGunsRef.current = isFiringGuns;
 
 const triggerGearRedButton = useCallback(() => {
   const curr = qBranchStateRef.current;
-
-  // If the flip-top safety cap is still closed, flip it open first so the red button is exposed
-  if (!curr.gearCapOpen) {
-    setQBranchState((prev) => ({ ...prev, gearCapOpen: true }));
-    return;
-  }
 
   if (buttonTimerRef.current !== null) {
     window.clearTimeout(buttonTimerRef.current);
@@ -651,6 +676,7 @@ return (
       hoveredPartId={hoveredPartId}
       isolatedPartId={isolatedPartId}
       qBranchHighlight={qBranchHighlight}
+      lightsOn={lightsOn}
       filmLook={filmLook}
       introMode={introMode}
       introActive={showTitles}
@@ -1145,17 +1171,13 @@ return (
                   }`}
                 title="Red Gear-Knob Button: Fires/stops the Wing Guns when guns are extended, or triggers the Passenger Ejector Seat when guns are retracted"
               >
-                {!qBranchState.gearCapOpen
-                  ? (qBranchState.wingGuns || gunDeploy >= 0.5)
-                    ? 'FLIP CAP (GUNS)'
-                    : 'FLIP CAP (EJECT)'
-                  : (qBranchState.wingGuns || gunDeploy >= 0.5)
-                    ? isFiringGuns
-                      ? 'CEASE FIRE (RED BTN)'
-                      : 'FIRE GUNS (RED BTN)'
-                    : qBranchState.seatEjected
-                      ? 'RESET EJECTOR'
-                      : 'EJECT SEAT (RED BTN)'}
+                {(qBranchState.wingGuns || gunDeploy >= 0.5)
+                  ? isFiringGuns
+                    ? 'CEASE FIRE (RED BTN)'
+                    : 'FIRE GUNS (RED BTN)'
+                  : qBranchState.seatEjected
+                    ? 'RESET EJECTOR'
+                    : 'EJECT SEAT (RED BTN)'}
               </button>
 
               <button
@@ -1177,6 +1199,17 @@ return (
                 title="Cycle 3-way revolving number plates (1: BMT 216A, 2: 4711-EA-62, 3: LU 6789)"
               >
                 PLATE {qBranchState.plateIndex + 1}
+              </button>
+
+              <button
+                onClick={() => setLightsOn((v) => !v)}
+                className={`px-2 py-0.5 rounded-[1px] font-mono-bj text-[10px] font-bold uppercase tracking-wider border transition cursor-pointer ${lightsOn
+                  ? 'bg-[#fef08a] text-[#050505] border-[#fef08a] shadow-[0_0_10px_rgba(254,240,138,0.45)]'
+                  : 'bg-[#0b0b0d] text-[#F4F1EA]/70 border-[#F4F1EA]/20 hover:text-[#F4F1EA] hover:border-[#fef08a]/50'
+                  }`}
+                title="Toggle front headlights, rear taillights & plate lamp"
+              >
+                {lightsOn ? 'LIGHTS ON' : 'LIGHTS'}
               </button>
 
               {(
