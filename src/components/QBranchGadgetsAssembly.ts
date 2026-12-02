@@ -1380,7 +1380,6 @@ export function createQBranchGadgetsRig(
     const exCenterX = 0.5 * (exInnerX + exOuterX);
     const exPipeY = exhaustAnchor?.pipeY ?? 0.296;
     const exClampY = exhaustAnchor?.clampPipeY ?? exPipeY - 0.008;
-    const exPitchX = exhaustAnchor?.pipePitchX ?? 0.08;
     const exTipZ = exhaustAnchor?.pipeTipZ ?? -2.265;
     const exPipeR = exhaustAnchor?.pipeRadius ?? 0.030;
     const smokeSemanticDir: [number, number, number] = [0.55, -0.06, -1.32];
@@ -1443,14 +1442,17 @@ export function createQBranchGadgetsRig(
     root.add(brocksDrum);
 
     // 5.2 Contoured Steel Smoke Feed Line (Boot Collector -> Boot Floor Grommet -> Exhaust Y-Manifold)
+    const tapZ = exTipZ + 0.125;
+    const yCollectorZ = exTipZ + 0.165;
+    const yCollectorY = exClampY + exPipeR + 0.036;
     const smokeFeedCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(exCenterX, 0.530, -1.975),
       new THREE.Vector3(exCenterX, 0.485, -2.045),
-      new THREE.Vector3(exCenterX, 0.395, -2.100),
-      new THREE.Vector3(exCenterX, exClampY + exPipeR + 0.036, exTipZ + 0.125),
+      new THREE.Vector3(exCenterX, 0.395, -2.095),
+      new THREE.Vector3(exCenterX, yCollectorY + 0.018, yCollectorZ),
     ]);
     const smokeFeedPipe = register(
-      new THREE.Mesh(new THREE.TubeGeometry(smokeFeedCurve, 28, 0.012, 16, false), chromeMat),
+      new THREE.Mesh(new THREE.TubeGeometry(smokeFeedCurve, 28, 0.011, 16, false), chromeMat),
       'Smokescreen Exhaust Feed Conduit',
       'Heat-Shielded Stainless Steel Tubing',
       'High-temperature steel conduit routing dense white smoke from the boot-mounted Brocks B4 housing down into the exhaust Y-manifold.',
@@ -1464,63 +1466,46 @@ export function createQBranchGadgetsRig(
     bootGrommet.position.set(exCenterX, 0.425, -2.082);
     root.add(bootGrommet);
 
-    // 5.3 Exhaust Y-Manifold Collector & Twin Injector Collars Clamped onto SK_Exhaust_101
-    const yCollectorZ = exTipZ + 0.125;
-    const yCollectorY = exClampY + exPipeR + 0.014;
-    const yCollector = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.028, 0.038), gunmetalMat);
+    // 5.3 Exhaust Y-Manifold Collector & Twin Tap Bosses Tapping Directly into SK_Exhaust_101
+    const yCollector = new THREE.Mesh(new THREE.BoxGeometry(0.084, 0.024, 0.034), gunmetalMat);
     yCollector.position.set(exCenterX, yCollectorY, yCollectorZ);
     root.add(yCollector);
 
     const manifoldCompanions: THREE.Mesh[] = [bootGrommet, yCollector];
-    const sleeveGeo = new THREE.CylinderGeometry(exPipeR + 0.0028, exPipeR + 0.0028, 0.056, 32, 1, true);
-    const clampRingGeo = new THREE.TorusGeometry(exPipeR + 0.0038, 0.0032, 12, 32);
-    const checkValveGeo = new THREE.CylinderGeometry(0.009, 0.010, 0.020, 20);
-    const clampOffsetZ = 0.024;
+    const checkValveGeo = new THREE.CylinderGeometry(0.0085, 0.0105, 0.020, 20);
+    const weldCollarGeo = new THREE.CylinderGeometry(0.0125, 0.0135, 0.008, 20);
     for (const pipeX of [exInnerX, exOuterX]) {
-      const sleeveZ = exTipZ + 0.068;
-      const ringZ = sleeveZ - clampOffsetZ;
-      const ringY = exClampY + clampOffsetZ * Math.sin(exPitchX);
-
-      // Angled branch pipe from Y-collector into each top brass check-valve boss
+      // Angled stainless branch pipe from Y-collector directly into top brass check-valve tap on the exhaust pipe
       const branchCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(exCenterX + (pipeX > exCenterX ? 0.022 : -0.022), yCollectorY, yCollectorZ - 0.006),
-        new THREE.Vector3(pipeX, yCollectorY + 0.004, exTipZ + 0.095),
-        new THREE.Vector3(pipeX, exClampY + exPipeR + 0.014, sleeveZ),
+        new THREE.Vector3(pipeX, yCollectorY - 0.006, exTipZ + 0.145),
+        new THREE.Vector3(pipeX, exClampY + exPipeR + 0.014, tapZ),
       ]);
-      const branchPipe = new THREE.Mesh(new THREE.TubeGeometry(branchCurve, 18, 0.0078, 12, false), chromeMat);
+      const branchPipe = new THREE.Mesh(new THREE.TubeGeometry(branchCurve, 18, 0.0072, 12, false), chromeMat);
       root.add(branchPipe);
       manifoldCompanions.push(branchPipe);
 
-      // Machined injector sleeve & clamp ring wrapping flush around the real sloped SK_Exhaust_101 pipe
-      const injectorSleeve = new THREE.Mesh(sleeveGeo, gunmetalMat);
-      injectorSleeve.rotation.x = Math.PI / 2 + exPitchX;
-      injectorSleeve.position.set(pipeX, exClampY, sleeveZ);
-      root.add(injectorSleeve);
-      manifoldCompanions.push(injectorSleeve);
+      // Flush weld collar & vertical brass check-valve boss tapping into top of the existing SK_Exhaust_101 pipe
+      const weldCollar = new THREE.Mesh(weldCollarGeo, gunmetalMat);
+      weldCollar.position.set(pipeX, exClampY + exPipeR - 0.001, tapZ);
+      root.add(weldCollar);
+      manifoldCompanions.push(weldCollar);
 
-      const clampRing = new THREE.Mesh(clampRingGeo, brassMat);
-      clampRing.rotation.x = exPitchX;
-      clampRing.position.set(pipeX, ringY, ringZ);
-      root.add(clampRing);
-      manifoldCompanions.push(clampRing);
-
-      // Top brass check-valve boss where branch line injects smoke into the exhaust stream
       const checkValve = new THREE.Mesh(checkValveGeo, brassMat);
-      checkValve.rotation.x = exPitchX;
-      checkValve.position.set(pipeX, exClampY + exPipeR + 0.008, sleeveZ);
+      checkValve.position.set(pipeX, exClampY + exPipeR + 0.008, tapZ);
       root.add(checkValve);
       manifoldCompanions.push(checkValve);
     }
 
     const smokeYManifold = register(
-      new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.032, 24), brassMat),
+      new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.020, 0.028, 24), brassMat),
       'Exhaust Smoke Injector Y-Manifold',
-      'Machined Brass & Gunmetal Exhaust Clamps',
-      'Dual-branch smoke injector manifold clamped directly around the twin rear exhaust pipes to atomize smoke oil into the hot exhaust stream.',
+      'Machined Brass & Stainless Tap Fittings',
+      'Dual-branch smoke injector manifold tapping directly into the top of the twin rear exhaust pipes to atomize smoke oil into the hot exhaust stream.',
       smokeSemanticDir,
       manifoldCompanions
     );
-    smokeYManifold.position.set(exCenterX, yCollectorY + 0.018, yCollectorZ);
+    smokeYManifold.position.set(exCenterX, yCollectorY + 0.016, yCollectorZ);
     root.add(smokeYManifold);
 
     // --- 5A. LEFT TAILLIGHT (+X): Hinged Amber Lamp + Internal Oil Pump & Nozzle ---

@@ -123,6 +123,7 @@ export function App() {
       window.removeEventListener('pointerdown', handleFirstGesture, true);
       window.removeEventListener('keydown', handleFirstGesture, true);
       window.removeEventListener('touchstart', handleFirstGesture, true);
+      audio.removeEventListener('loadeddata', handleCanPlay);
       audio.removeEventListener('canplay', handleCanPlay);
     };
 
@@ -165,6 +166,7 @@ export function App() {
     }
     tryStartAudio();
 
+    audio.addEventListener('loadeddata', handleCanPlay);
     audio.addEventListener('canplay', handleCanPlay);
     window.addEventListener('pointerdown', handleFirstGesture, true);
     window.addEventListener('keydown', handleFirstGesture, true);
@@ -515,6 +517,7 @@ return (
     <audio
       ref={audioRef}
       src="/audio/soundtrack.mp3"
+      autoPlay
       loop
       preload="auto"
       onPlay={() => setIsPlayingAudio(true)}

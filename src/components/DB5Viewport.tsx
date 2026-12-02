@@ -2257,7 +2257,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
         }
         const tipBandVerts = exTipVerts.filter((v) => v.z < exTipMinZ + 0.035);
         const clampBandVerts = exTipVerts.filter(
-          (v) => v.z >= exTipMinZ + 0.038 && v.z <= exTipMinZ + 0.098
+          (v) => v.z >= exTipMinZ + 0.095 && v.z <= exTipMinZ + 0.155
         );
         let exhaustAnchor: ExhaustSmokeAnchor | undefined;
         if (tipBandVerts.length > 0) {
@@ -2608,26 +2608,26 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     // Attach the rear revolving number plate assembly to the trunk lid so it swings up with the boot
     trunkPivot.attach(gadgetsRig.rearPlateGroup);
 
-    // Dedicated clickable hit-target over the small trunk press-button lock below the rear plate (never on the DB5 badge)
+    // Dedicated clickable hit-target over the small trunk press-button lock on the rear valance (SM_Roof_101_011)
     const btnBox = new THREE.Box3();
     const btnV = new THREE.Vector3();
-    for (const tm of trunkMeshes) {
-      if (!tm.name.toLowerCase().includes('mi_exhaust_010')) continue;
-      const posAttr = tm.geometry.attributes.position;
+    for (const wm of wingBodyMeshes) {
+      if (!wm.name.toLowerCase().includes('011_db5')) continue;
+      const posAttr = wm.geometry.attributes.position;
       if (!posAttr) continue;
-      tm.updateMatrixWorld(true);
+      wm.updateMatrixWorld(true);
       for (let vi = 0; vi < posAttr.count; vi++) {
-        btnV.fromBufferAttribute(posAttr, vi).applyMatrix4(tm.matrixWorld);
-        if (Math.abs(btnV.x) < 0.04 && btnV.y > 0.51 && btnV.y < 0.61 && btnV.z < -2.14) {
+        btnV.fromBufferAttribute(posAttr, vi).applyMatrix4(wm.matrixWorld);
+        if (Math.abs(btnV.x) < 0.045 && btnV.y > 0.42 && btnV.y < 0.50 && btnV.z < -2.14) {
           btnBox.expandByPoint(btnV);
         }
       }
     }
     const btnCenter = !btnBox.isEmpty()
       ? btnBox.getCenter(new THREE.Vector3())
-      : new THREE.Vector3(0, 0.560, -2.185);
+      : new THREE.Vector3(0, 0.460, -2.178);
     const trunkButtonHitTarget = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.028, 0.028, 0.024, 16),
+      new THREE.CylinderGeometry(0.036, 0.036, 0.040, 16),
       new THREE.MeshBasicMaterial({
         transparent: true,
         opacity: 0,
@@ -2635,11 +2635,12 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
       })
     );
     trunkButtonHitTarget.rotation.x = Math.PI / 2;
-    trunkButtonHitTarget.position.set(btnCenter.x, btnCenter.y, btnCenter.z - 0.010);
+    trunkButtonHitTarget.position.set(btnCenter.x, btnCenter.y, btnCenter.z - 0.012);
     trunkButtonHitTarget.userData.panelToggle = 'trunk';
-    trunkPivot.attach(trunkButtonHitTarget);
+    scene.add(trunkButtonHitTarget);
+    trunkButtonHitTarget.updateMatrixWorld(true);
     trunkButtonHitTargetRef.current = trunkButtonHitTarget;
-    trunkButtonLocalPosRef.current = trunkButtonHitTarget.position.clone();
+    trunkButtonLocalPosRef.current = btnCenter.clone();
     pickableMeshesRef.current.push(trunkButtonHitTarget);
 
     const seenCarLightMats = new Set<THREE.Material>();
@@ -2767,7 +2768,9 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     };
 
     partsRef.current = internalParts;
-    pickableMeshesRef.current = internalParts.map((p) => p.mesh);
+    pickableMeshesRef.current = trunkButtonHitTargetRef.current
+      ? [...internalParts.map((p) => p.mesh), trunkButtonHitTargetRef.current]
+      : internalParts.map((p) => p.mesh);
 
     if (onLoadProgressRef.current) {
       onLoadProgressRef.current(93);
@@ -2942,16 +2945,14 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     if (
       hit &&
       hitObj &&
-      trunkPivotRef.current &&
       trunkButtonLocalPosRef.current &&
-      hitObj.name.toLowerCase().includes('sk_trunk_101') &&
-      !hitObj.name.toLowerCase().includes('mi_logo1')
+      (hitObj.name.toLowerCase().includes('sm_roof_101') ||
+        hitObj.name.toLowerCase().includes('sk_trunk_101')) &&
+      !hitObj.name.toLowerCase().includes('mi_logo1') &&
+      hit.point.distanceTo(trunkButtonLocalPosRef.current) < 0.06
     ) {
-      const localHit = trunkPivotRef.current.worldToLocal(hit.point.clone());
-      if (localHit.distanceTo(trunkButtonLocalPosRef.current) < 0.05) {
-        trunkOpenRef.current = !trunkOpenRef.current;
-        return;
-      }
+      trunkOpenRef.current = !trunkOpenRef.current;
+      return;
     }
     const hitId = (hitObj?.userData.partId as string) || null;
     const cabinAction = hitObj?.userData.cabinAction as CabinSubPart['action'] | undefined;

@@ -115,24 +115,21 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
     }
 
     if (preludeActive) {
-      // Exact choreographed timeline mirroring 007-spyscape.webflow.io/#007 (0% -> 84%)
-      // 0.00s–1.95s: Sequential L->R, row-by-row reveal of dots 1..18 (taupe) & 19..26 (rust red) alongside .big-dot
-      // 1.95s: Display headline racks into focus (blur(20px) -> 0) over rows 2–3
-      // 2.60s: 19 dots snap off; Top-Right 2×2 turns Plum (#774074), Bottom-Center L-trio turns Sea Green (#509279)
-      // 3.30s: Body dossier copy enters; both clusters interpolate to Cadet Blue (#5396a5)
-      // 4.65s: Color Swap — Top-Right 2×2 -> Sea Green (#509279), Bottom-Center L-trio -> Plum (#774074)
-      // 6.00s: Amber/Rust beat — Top-Right -> Taupe (#a29f8d), Bottom-Center -> Rust Red (#832515)
-      // 7.35s: Plum/Cadet beat — Top-Right -> Plum (#774074), Bottom-Center -> Cadet Blue (#5396a5)
-      // 8.55s: Sea/Taupe beat — Top-Right -> Cadet Blue (#5396a5), Bottom-Center -> Sea Green (#509279)
-      // 9.50s: (~6.2s reading window after paragraph enters) Eligible to extinguish dots & transition into live 3D Intro A
-      const tTitle = window.setTimeout(() => setSpyPhase('title'), 1950);
-      const tSnap = window.setTimeout(() => setSpyPhase('snap_plum'), 2600);
-      const tCadet = window.setTimeout(() => setSpyPhase('cadet_blue'), 3300);
-      const tSwap = window.setTimeout(() => setSpyPhase('swap_colors'), 4650);
-      const tAmber = window.setTimeout(() => setSpyPhase('amber_rust'), 6000);
-      const tPlumCadet = window.setTimeout(() => setSpyPhase('plum_cadet'), 7350);
-      const tSeaTaupe = window.setTimeout(() => setSpyPhase('sea_taupe'), 8550);
-      const tReady = window.setTimeout(() => setMinPreludeElapsed(true), 9500);
+      // Continuous, overlapping 007 × SPYSCAPE dot-matrix & optical title timeline with zero dead pauses:
+      // 0.00s–1.65s: Sequential L->R, row-by-row reveal of dots 1..18 (taupe) & 19..26 (rust red) alongside .big-dot
+      // 0.65s: Display headline begins smooth 1.25s optical rack-focus while dots are still building
+      // 1.85s: Non-cluster dots fade smoothly; Top-Right 2×2 morphs to Plum, Bottom-Center L-trio morphs to Sea Green
+      // 2.25s: Body dossier copy enters smoothly; clusters glide to Cadet Blue
+      // 3.20s -> 4.15s -> 5.10s -> 6.05s: Continuous 1.05s overlapping chromatic morphs (no pauses between beats)
+      // 7.10s: Eligible to extinguish dots & lift into live 3D Intro A
+      const tTitle = window.setTimeout(() => setSpyPhase('title'), 650);
+      const tSnap = window.setTimeout(() => setSpyPhase('snap_plum'), 1850);
+      const tCadet = window.setTimeout(() => setSpyPhase('cadet_blue'), 2250);
+      const tSwap = window.setTimeout(() => setSpyPhase('swap_colors'), 3200);
+      const tAmber = window.setTimeout(() => setSpyPhase('amber_rust'), 4150);
+      const tPlumCadet = window.setTimeout(() => setSpyPhase('plum_cadet'), 5100);
+      const tSeaTaupe = window.setTimeout(() => setSpyPhase('sea_taupe'), 6050);
+      const tReady = window.setTimeout(() => setMinPreludeElapsed(true), 7100);
       return () => {
         window.clearTimeout(tTitle);
         window.clearTimeout(tSnap);
@@ -168,14 +165,14 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
     return () => window.clearTimeout(tExit);
   }, [spyPhase]);
 
-  // Unmount prelude curtain cleanly after the 650ms upward lift & fade finishes
-  useEffect(() => {
-    if (spyPhase !== 'exit') return;
-    const tHide = window.setTimeout(() => {
-      setPreludeMounted(false);
-    }, 680);
-    return () => window.clearTimeout(tHide);
-  }, [spyPhase]);
+    // Unmount prelude curtain cleanly after the 850ms upward lift & fade finishes
+    useEffect(() => {
+      if (spyPhase !== 'exit') return;
+      const tHide = window.setTimeout(() => {
+        setPreludeMounted(false);
+      }, 880);
+      return () => window.clearTimeout(tHide);
+    }, [spyPhase]);
 
   // For Live 3D Intros, start the 3D title reveal and sequence duration timer ONLY AFTER loading & prelude finish
   useEffect(() => {
@@ -274,26 +271,32 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
     const renderSpyDot = (dotNum: number) => {
       const survivesSnap = TOP_RIGHT_CLUSTER.has(dotNum) || BOTTOM_L_CLUSTER.has(dotNum);
       const hiddenAfterSnap = snapped && !survivesSnap;
-      const delaySec = dotNum === 1 ? 0 : (dotNum - 1) * 0.072;
+      const delaySec = dotNum === 1 ? 0 : (dotNum - 1) * 0.055;
       const colorRippleDelay =
         snapped && survivesSnap && spyPhase !== 'extinguish' && spyPhase !== 'exit'
-          ? `${(dotNum % 4) * 75}ms`
+          ? `${(dotNum % 4) * 65}ms`
           : '0ms';
 
       return (
         <div
           key={dotNum}
-          className="spyscape-dot"
+          className="spyscape-dot-slot"
           style={{
-            backgroundColor: getDotColor(dotNum),
-            transitionDelay: `${colorRippleDelay}, 0ms`,
-            opacity: hiddenAfterSnap ? 0 : undefined,
             animation:
-              dotNum === 1 || hiddenAfterSnap
+              dotNum === 1
                 ? undefined
-                : `spyscape-dot-in 0.11s linear ${delaySec.toFixed(3)}s both`,
+                : `spyscape-dot-in 0.24s ease-out ${delaySec.toFixed(3)}s both`,
           }}
-        />
+        >
+          <div
+            className="spyscape-dot"
+            style={{
+              backgroundColor: getDotColor(dotNum),
+              transitionDelay: `${colorRippleDelay}, 0ms`,
+              opacity: hiddenAfterSnap ? 0 : 1,
+            }}
+          />
+        </div>
       );
     };
 
