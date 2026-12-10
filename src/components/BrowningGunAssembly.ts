@@ -1,5 +1,27 @@
 import * as THREE from 'three';
 
+export interface GunVfxState {
+  prevPulseHigh: boolean;
+  flashTimer: number;
+  flashScale: [number, number, number];
+  flashRotZ: number;
+  muzzleLightIntensity: number;
+  smokeCooldownTimer: number;
+  smokeSpawnAccum: number;
+  sparkSpawnAccum: number;
+  sparkAges: Float32Array;
+  sparkLifes: Float32Array;
+  sparkPos: Float32Array;
+  sparkVel: Float32Array;
+  sparkCursor: number;
+  smokeAges: Float32Array;
+  smokeLifes: Float32Array;
+  smokePos: Float32Array;
+  smokeVel: Float32Array;
+  smokeSeeds: Float32Array;
+  smokeCursor: number;
+}
+
 export interface GunRig {
   side: 'left' | 'right';
   scaleFactor: number;
@@ -8,7 +30,11 @@ export interface GunRig {
   gunCarriage: THREE.Group;
   barrelGroup: THREE.Group;
   pinionGear: THREE.Mesh;
-  muzzleFlash: THREE.Mesh;
+  muzzleFlash: THREE.Group;
+  muzzleLight: THREE.PointLight;
+  sparkPoints: THREE.Points;
+  smokePoints: THREE.Points;
+  vfx: GunVfxState;
   /** Child meshes registered for raycasting, explode, and inspector */
   subParts: Array<{
     mesh: THREE.Mesh;
@@ -346,32 +372,261 @@ export function createBrowningGunRig(
   muzzle.position.set(0, 0.0, 0.195 * s);
   barrelGroup.add(muzzle);
 
-  // Muzzle Flash Star & Inner Core Halo (hidden unless firing; uses additive meshes instead of a PointLight
-  // so toggling gunCarriage.visible during Exploded View / Intro A never changes NUM_POINT_LIGHTS or triggers a 230-material shader recompile)
-  const flashGeo = new THREE.ConeGeometry(0.026 * s, 0.11 * s, 8);
-  flashGeo.rotateX(Math.PI / 2);
-  const flashMat = new THREE.MeshBasicMaterial({
-    color: 0xfbbf24,
+  // Volumetric Multi-Petal Muzzle Blast + Incandescent Core + Always-Mounted Dynamic PointLight
+  // (muzzleLight stays in scene with intensity=0 when idle so NUM_POINT_LIGHTS never changes or triggers shader recompiles)
+  const muzzleFlash = new THREE.Group();
+  muzzleFlash.position.set(0, 0.0, 0.212 * s);
+  muzzleFlash.visible = false;
+
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: 0xfff8dc,
     transparent: true,
-    opacity: 0.9,
+    opacity: 0.95,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-  const muzzleFlash = new THREE.Mesh(flashGeo, flashMat);
-  muzzleFlash.position.set(0, 0.0, 0.255 * s);
-  muzzleFlash.visible = false;
+  const coreGeo = new THREE.SphereGeometry(0.018 * s, 12, 10);
+  coreGeo.scale(1.0, 1.0, 1.7);
+  const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+  coreMesh.position.set(0, 0, 0.012 * s);
+  muzzleFlash.add(coreMesh);
 
-  const haloGeo = new THREE.SphereGeometry(0.036 * s, 10, 10);
-  const haloMat = new THREE.MeshBasicMaterial({
-    color: 0xff9e3b,
+  const flameMat = new THREE.MeshBasicMaterial({
+    color: 0xffa726,
     transparent: true,
-    opacity: 0.55,
+    opacity: 0.88,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const forwardFlameGeo = new THREE.ConeGeometry(0.022 * s, 0.135 * s, 10);
+  forwardFlameGeo.rotateX(Math.PI / 2);
+  const forwardFlame = new THREE.Mesh(forwardFlameGeo, flameMat);
+  forwardFlame.position.set(0, 0, 0.068 * s);
+  muzzleFlash.add(forwardFlame);
+
+  const petalMat = new THREE.MeshBasicMaterial({
+    color: 0xff7b1c,
+    transparent: true,
+    opacity: 0.72,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const petalGeo = new THREE.ConeGeometry(0.013 * s, 0.058 * s, 8);
+  for (let p = 0; p < 4; p++) {
+    const petal = new THREE.Mesh(petalGeo, petalMat);
+    const angle = (p * Math.PI) / 2;
+    petal.rotation.z = angle;
+    petal.position.set(Math.sin(-angle) * 0.024 * s, Math.cos(-angle) * 0.024 * s, 0.008 * s);
+    muzzleFlash.add(petal);
+  }
+
+  const haloGeo = new THREE.SphereGeometry(0.042 * s, 12, 10);
+  const haloMat = new THREE.MeshBasicMaterial({
+    color: 0xff8c2b,
+    transparent: true,
+    opacity: 0.36,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
   const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+  haloMesh.position.set(0, 0, 0.025 * s);
   muzzleFlash.add(haloMesh);
   barrelGroup.add(muzzleFlash);
+
+  const muzzleLight = new THREE.PointLight(0xffad42, 0, 2.4, 2.0);
+  muzzleLight.position.set(0, 0.01 * s, 0.23 * s);
+  barrelGroup.add(muzzleLight);
+
+  // High-Velocity Sparks & Tracer Embers (Points in root space)
+  const SPARK_COUNT = 44;
+  const sparkPos = new Float32Array(SPARK_COUNT * 3);
+  const sparkVel = new Float32Array(SPARK_COUNT * 3);
+  const sparkAges = new Float32Array(SPARK_COUNT);
+  const sparkLifes = new Float32Array(SPARK_COUNT);
+  sparkAges.fill(99);
+  sparkLifes.fill(1);
+  const sparkAlpha = new Float32Array(SPARK_COUNT);
+  const sparkSize = new Float32Array(SPARK_COUNT);
+
+  const sparkGeo = new THREE.BufferGeometry();
+  sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
+  sparkGeo.setAttribute('aAlpha', new THREE.BufferAttribute(sparkAlpha, 1));
+  sparkGeo.setAttribute('aSize', new THREE.BufferAttribute(sparkSize, 1));
+  const sparkMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uPixelRatio: { value: typeof window !== 'undefined' ? Math.min(window.devicePixelRatio, 2) : 1 },
+    },
+    vertexShader: `
+      attribute float aAlpha;
+      attribute float aSize;
+      varying float vAlpha;
+      uniform float uPixelRatio;
+      void main() {
+        vAlpha = aAlpha;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = aSize * uPixelRatio * (380.0 / max(0.35, -mv.z));
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      varying float vAlpha;
+      void main() {
+        if (vAlpha <= 0.005) discard;
+        vec2 d = gl_PointCoord - 0.5;
+        float r = length(d);
+        if (r > 0.5) discard;
+        float core = exp(-r * r * 22.0);
+        vec3 col = mix(vec3(1.0, 0.42, 0.08), vec3(1.0, 0.96, 0.80), clamp(vAlpha * 1.15, 0.0, 1.0));
+        gl_FragColor = vec4(col * core * 1.4, core * vAlpha);
+      }
+    `,
+  });
+  const sparkPoints = new THREE.Points(sparkGeo, sparkMat);
+  sparkPoints.frustumCulled = false;
+  sparkPoints.renderOrder = 51;
+  root.add(sparkPoints);
+
+  // Volumetric Wispy Cordite / Acetylene Gunsmoke Plume (Points in root space)
+  const SMOKE_COUNT = 96;
+  const smokePos = new Float32Array(SMOKE_COUNT * 3);
+  const smokeVel = new Float32Array(SMOKE_COUNT * 3);
+  const smokeAges = new Float32Array(SMOKE_COUNT);
+  const smokeLifes = new Float32Array(SMOKE_COUNT);
+  const smokeSeeds = new Float32Array(SMOKE_COUNT);
+  smokeAges.fill(99);
+  smokeLifes.fill(1);
+  const smokeAlpha = new Float32Array(SMOKE_COUNT);
+  const smokeSize = new Float32Array(SMOKE_COUNT);
+  const smokeGlow = new Float32Array(SMOKE_COUNT);
+  const smokeAgeNorm = new Float32Array(SMOKE_COUNT);
+
+  const smokeGeo = new THREE.BufferGeometry();
+  smokeGeo.setAttribute('position', new THREE.BufferAttribute(smokePos, 3));
+  smokeGeo.setAttribute('aAlpha', new THREE.BufferAttribute(smokeAlpha, 1));
+  smokeGeo.setAttribute('aSize', new THREE.BufferAttribute(smokeSize, 1));
+  smokeGeo.setAttribute('aGlow', new THREE.BufferAttribute(smokeGlow, 1));
+  smokeGeo.setAttribute('aSeed', new THREE.BufferAttribute(smokeSeeds, 1));
+  smokeGeo.setAttribute('aAgeNorm', new THREE.BufferAttribute(smokeAgeNorm, 1));
+  const smokeMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.NormalBlending,
+    uniforms: {
+      uPixelRatio: { value: typeof window !== 'undefined' ? Math.min(window.devicePixelRatio, 2) : 1 },
+      uLightDir: { value: new THREE.Vector3(0.45, 0.82, 0.35).normalize() },
+    },
+    vertexShader: `
+      attribute float aAlpha;
+      attribute float aSize;
+      attribute float aGlow;
+      attribute float aSeed;
+      attribute float aAgeNorm;
+      varying float vAlpha;
+      varying float vGlow;
+      varying float vSeed;
+      varying float vAgeNorm;
+      uniform float uPixelRatio;
+      void main() {
+        vAlpha = aAlpha;
+        vGlow = aGlow;
+        vSeed = aSeed;
+        vAgeNorm = aAgeNorm;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = aSize * uPixelRatio * (620.0 / max(0.45, -mv.z));
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uLightDir;
+      varying float vAlpha;
+      varying float vGlow;
+      varying float vSeed;
+      varying float vAgeNorm;
+      float hash(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+      }
+      float noise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+          mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x),
+          f.y
+        );
+      }
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float a = 0.55;
+        mat2 rot = mat2(0.8, -0.6, 0.6, 0.8);
+        for (int i = 0; i < 3; i++) {
+          v += a * noise(p);
+          p = rot * p * 2.05;
+          a *= 0.5;
+        }
+        return v;
+      }
+      void main() {
+        if (vAlpha <= 0.004) discard;
+        vec2 uv = gl_PointCoord - 0.5;
+        float angle = vSeed * 6.2831 + vAgeNorm * (vSeed > 0.5 ? 1.1 : -1.1);
+        float ca = cos(angle);
+        float sa = sin(angle);
+        vec2 ruv = vec2(uv.x * ca - uv.y * sa, uv.x * sa + uv.y * ca);
+        ruv.x *= 0.80;
+        ruv.y *= 1.22;
+        float dist = length(ruv);
+        if (dist > 0.49) discard;
+
+        vec2 seedOff = vec2(vSeed * 13.7, vSeed * 5.9);
+        vec2 warp = vec2(
+          fbm(ruv * 3.4 + seedOff + vAgeNorm * 0.45),
+          fbm(ruv * 3.4 + seedOff + vec2(4.2, -3.1) - vAgeNorm * 0.35)
+        );
+        float wisp = fbm(ruv * 4.2 + warp * 1.35 + seedOff);
+        float radialMask = pow(max(0.0, 1.0 - dist * 2.04), 1.35);
+        float density = smoothstep(0.08, 0.62, radialMask * (0.55 + 0.95 * wisp));
+        if (density <= 0.004) discard;
+
+        vec2 nxy = uv * 2.0;
+        float nz = sqrt(max(0.0, 1.0 - dot(nxy, nxy)));
+        vec3 N = normalize(vec3(nxy.x + (wisp - 0.5) * 0.6, -nxy.y + (wisp - 0.5) * 0.5, nz));
+        float halfLambert = dot(N, uLightDir) * 0.5 + 0.5;
+        vec3 baseSmoke = mix(vec3(0.32, 0.35, 0.40), vec3(0.82, 0.84, 0.88), pow(halfLambert, 1.15));
+        vec3 flashLit = vec3(1.0, 0.58, 0.20) * vGlow * 0.78;
+        gl_FragColor = vec4(baseSmoke + flashLit, density * vAlpha);
+      }
+    `,
+  });
+  const smokePoints = new THREE.Points(smokeGeo, smokeMat);
+  smokePoints.frustumCulled = false;
+  smokePoints.renderOrder = 50;
+  root.add(smokePoints);
+
+  const vfx: GunVfxState = {
+    prevPulseHigh: false,
+    flashTimer: 0,
+    flashScale: [1, 1, 1],
+    flashRotZ: 0,
+    muzzleLightIntensity: 0,
+    smokeCooldownTimer: 0,
+    smokeSpawnAccum: 0,
+    sparkSpawnAccum: 0,
+    sparkAges,
+    sparkLifes,
+    sparkPos,
+    sparkVel,
+    sparkCursor: 0,
+    smokeAges,
+    smokeLifes,
+    smokePos,
+    smokeVel,
+    smokeSeeds,
+    smokeCursor: 0,
+  };
 
   // 4. John Stears Rack-and-Pinion Drive, 12V Electric Motor, Acetylene/Oxygen Cylinders & Spark Ignition
   // Toothed rack rail bolted beneath the sliding carriage
@@ -587,25 +842,34 @@ export function createBrowningGunRig(
     barrelGroup,
     pinionGear,
     muzzleFlash,
+    muzzleLight,
+    sparkPoints,
+    smokePoints,
+    vfx,
     subParts,
   };
 }
 
 /**
- * Updates the mechanical animation state of a BrowningGunRig.
+ * Updates the mechanical animation state and firing VFX (muzzle light, multi-petal blast,
+ * high-velocity sparks, and lingering cordite gunsmoke) of a BrowningGunRig.
  * @param deploy 0 (stowed behind sealed indicator) to 1 (fully extended & armed)
  * @param isFiring whether test-fire recoil & muzzle flash are active
  * @param elapsedSec clock time in seconds for rapid-fire oscillation
  * @param isExploded whether the main Explode slider is active
+ * @param dt frame delta time in seconds
  */
 export function updateBrowningGunRig(
   rig: GunRig,
   deploy: number,
   isFiring: boolean,
   elapsedSec: number,
-  isExploded = false
+  isExploded = false,
+  dt = 0.016
 ): void {
   const s = rig.scaleFactor;
+  const safeDt = Math.min(Math.max(dt, 0.001), 0.05);
+  const vfx = rig.vfx;
 
   // Phase 1 (0.00 -> 0.38): Indicator flap swings 97° downward to fully clear the port first
   const flapProgress = THREE.MathUtils.clamp(deploy / 0.38, 0, 1);
@@ -621,20 +885,189 @@ export function updateBrowningGunRig(
   rig.gunCarriage.position.z = THREE.MathUtils.lerp(-0.23 * s, 0.02 * s, smoothSlide);
   rig.pinionGear.rotation.x = smoothSlide * Math.PI * 3.5;
 
-  // Phase 3: Firing recoil + muzzle flash
-  if (isFiring && deploy >= 0.85) {
-    const pulse = Math.sin(elapsedSec * 55 + (rig.side === 'right' ? 1.4 : 0));
-    const flashOn = pulse > 0.25;
-    rig.muzzleFlash.visible = flashOn;
+  const muzzleZ = rig.gunCarriage.position.z + rig.barrelGroup.position.z + 0.21 * s;
+  const firingActive = isFiring && deploy >= 0.85;
+
+  // Phase 3: Firing recoil + shot-triggered muzzle flash + dynamic PointLight
+  if (firingActive) {
+    const pulse = Math.sin(elapsedSec * 56 + (rig.side === 'right' ? 1.45 : 0));
+    const pulseHigh = pulse > 0.28;
+    if (pulseHigh && !vfx.prevPulseHigh) {
+      // Fresh shot fired
+      vfx.flashTimer = 0.055;
+      vfx.flashScale = [0.85 + Math.random() * 0.45, 0.85 + Math.random() * 0.45, 0.8 + Math.random() * 0.65];
+      vfx.flashRotZ = Math.random() * Math.PI * 2;
+      vfx.muzzleLightIntensity = 4.2 + Math.random() * 1.4;
+      vfx.smokeCooldownTimer = 2.25;
+
+      // Spawn burst of 5 hot sparks/embers per shot
+      for (let k = 0; k < 5; k++) {
+        const idx = vfx.sparkCursor;
+        vfx.sparkCursor = (vfx.sparkCursor + 1) % vfx.sparkAges.length;
+        vfx.sparkAges[idx] = 0;
+        vfx.sparkLifes[idx] = 0.14 + Math.random() * 0.16;
+        vfx.sparkPos[idx * 3] = (Math.random() - 0.5) * 0.008;
+        vfx.sparkPos[idx * 3 + 1] = (Math.random() - 0.5) * 0.008;
+        vfx.sparkPos[idx * 3 + 2] = muzzleZ;
+        const speed = 5.5 + Math.random() * 8.5;
+        const spread = 0.18 + Math.random() * 0.26;
+        const ang = Math.random() * Math.PI * 2;
+        vfx.sparkVel[idx * 3] = Math.cos(ang) * spread * speed * 0.32;
+        vfx.sparkVel[idx * 3 + 1] = Math.sin(ang) * spread * speed * 0.32 + 0.25;
+        vfx.sparkVel[idx * 3 + 2] = speed;
+      }
+
+      // Spawn 4 sheared, overlapping gunsmoke wisps per shot
+      for (let k = 0; k < 4; k++) {
+        const idx = vfx.smokeCursor;
+        vfx.smokeCursor = (vfx.smokeCursor + 1) % vfx.smokeAges.length;
+        vfx.smokeAges[idx] = 0;
+        vfx.smokeLifes[idx] = 1.05 + Math.random() * 0.85;
+        vfx.smokeSeeds[idx] = Math.random();
+        vfx.smokePos[idx * 3] = (Math.random() - 0.5) * 0.010;
+        vfx.smokePos[idx * 3 + 1] = (Math.random() - 0.5) * 0.010;
+        vfx.smokePos[idx * 3 + 2] = muzzleZ + 0.012 + k * 0.014;
+        vfx.smokeVel[idx * 3] = (Math.random() - 0.5) * 0.32 + (rig.side === 'left' ? -0.04 : 0.04);
+        vfx.smokeVel[idx * 3 + 1] = 0.14 + Math.random() * 0.24;
+        vfx.smokeVel[idx * 3 + 2] = 0.75 + k * 0.42 + Math.random() * 0.55;
+      }
+    }
+    vfx.prevPulseHigh = pulseHigh;
+    rig.barrelGroup.position.z = pulseHigh ? -0.015 : 0;
+  } else {
+    vfx.prevPulseHigh = false;
+    rig.barrelGroup.position.z = 0;
+  }
+
+  // Residual after-fire barrel smoke ribbon for 2.25s after last shot
+  if (vfx.smokeCooldownTimer > 0 && deploy >= 0.45) {
+    vfx.smokeCooldownTimer = Math.max(0, vfx.smokeCooldownTimer - safeDt);
+    if (!firingActive) {
+      vfx.smokeSpawnAccum += safeDt;
+      if (vfx.smokeSpawnAccum >= 0.036) {
+        vfx.smokeSpawnAccum = 0;
+        const idx = vfx.smokeCursor;
+        vfx.smokeCursor = (vfx.smokeCursor + 1) % vfx.smokeAges.length;
+        vfx.smokeAges[idx] = 0;
+        vfx.smokeLifes[idx] = 1.25 + Math.random() * 0.65;
+        vfx.smokeSeeds[idx] = Math.random();
+        vfx.smokePos[idx * 3] = (Math.random() - 0.5) * 0.005;
+        vfx.smokePos[idx * 3 + 1] = 0.003;
+        vfx.smokePos[idx * 3 + 2] = muzzleZ;
+        vfx.smokeVel[idx * 3] = Math.sin(elapsedSec * 4.5) * 0.035 + (Math.random() - 0.5) * 0.03;
+        vfx.smokeVel[idx * 3 + 1] = 0.19 + Math.random() * 0.11;
+        vfx.smokeVel[idx * 3 + 2] = 0.09 + Math.random() * 0.08;
+      }
+    }
+  }
+
+  // Update muzzle flash & point light decay
+  if (vfx.flashTimer > 0) {
+    vfx.flashTimer = Math.max(0, vfx.flashTimer - safeDt);
+    rig.muzzleFlash.visible = true;
+    const fRatio = vfx.flashTimer / 0.055;
     rig.muzzleFlash.scale.set(
-      0.8 + Math.random() * 0.5,
-      0.8 + Math.random() * 0.5,
-      0.7 + Math.random() * 0.7
+      vfx.flashScale[0] * (0.65 + 0.35 * fRatio),
+      vfx.flashScale[1] * (0.65 + 0.35 * fRatio),
+      vfx.flashScale[2] * (0.55 + 0.45 * fRatio)
     );
-    rig.muzzleFlash.rotation.z = elapsedSec * 25;
-    rig.barrelGroup.position.z = flashOn ? -0.014 : 0;
+    rig.muzzleFlash.rotation.z = vfx.flashRotZ;
   } else {
     rig.muzzleFlash.visible = false;
-    rig.barrelGroup.position.z = 0;
+  }
+  vfx.muzzleLightIntensity *= Math.exp(-28 * safeDt);
+  if (vfx.muzzleLightIntensity < 0.02) vfx.muzzleLightIntensity = 0;
+  rig.muzzleLight.intensity = vfx.muzzleLightIntensity;
+
+  // Step sparks
+  const sparkPosAttr = rig.sparkPoints.geometry.attributes.position as THREE.BufferAttribute;
+  const sparkAlphaAttr = rig.sparkPoints.geometry.attributes.aAlpha as THREE.BufferAttribute;
+  const sparkSizeAttr = rig.sparkPoints.geometry.attributes.aSize as THREE.BufferAttribute;
+  const sparkAlphaArr = sparkAlphaAttr.array as Float32Array;
+  const sparkSizeArr = sparkSizeAttr.array as Float32Array;
+  let anySparkAlive = false;
+  for (let i = 0; i < vfx.sparkAges.length; i++) {
+    const life = vfx.sparkLifes[i];
+    if (vfx.sparkAges[i] < life) {
+      anySparkAlive = true;
+      vfx.sparkAges[i] += safeDt;
+      const t = vfx.sparkAges[i] / life;
+      if (t >= 1) {
+        sparkAlphaArr[i] = 0;
+        sparkSizeArr[i] = 0;
+      } else {
+        const drag = Math.exp(-5.5 * safeDt);
+        vfx.sparkVel[i * 3] *= drag;
+        vfx.sparkVel[i * 3 + 1] = (vfx.sparkVel[i * 3 + 1] - 4.2 * safeDt) * drag;
+        vfx.sparkVel[i * 3 + 2] *= drag;
+        vfx.sparkPos[i * 3] += vfx.sparkVel[i * 3] * safeDt;
+        vfx.sparkPos[i * 3 + 1] += vfx.sparkVel[i * 3 + 1] * safeDt;
+        vfx.sparkPos[i * 3 + 2] += vfx.sparkVel[i * 3 + 2] * safeDt;
+        sparkAlphaArr[i] = (1 - t) * (1 - t);
+        sparkSizeArr[i] = (0.075 + 0.04 * (1 - t)) * (1 - 0.35 * t);
+      }
+    } else {
+      sparkAlphaArr[i] = 0;
+      sparkSizeArr[i] = 0;
+    }
+  }
+  rig.sparkPoints.visible = anySparkAlive;
+  if (anySparkAlive) {
+    sparkPosAttr.needsUpdate = true;
+    sparkAlphaAttr.needsUpdate = true;
+    sparkSizeAttr.needsUpdate = true;
+  }
+
+  // Step gunsmoke
+  const smokePosAttr = rig.smokePoints.geometry.attributes.position as THREE.BufferAttribute;
+  const smokeAlphaAttr = rig.smokePoints.geometry.attributes.aAlpha as THREE.BufferAttribute;
+  const smokeSizeAttr = rig.smokePoints.geometry.attributes.aSize as THREE.BufferAttribute;
+  const smokeGlowAttr = rig.smokePoints.geometry.attributes.aGlow as THREE.BufferAttribute;
+  const smokeAgeNormAttr = rig.smokePoints.geometry.attributes.aAgeNorm as THREE.BufferAttribute;
+  const smokeAlphaArr = smokeAlphaAttr.array as Float32Array;
+  const smokeSizeArr = smokeSizeAttr.array as Float32Array;
+  const smokeGlowArr = smokeGlowAttr.array as Float32Array;
+  const smokeAgeNormArr = smokeAgeNormAttr.array as Float32Array;
+  let anySmokeAlive = false;
+  const flashGlowNorm = Math.min(1, vfx.muzzleLightIntensity / 3.5);
+  for (let i = 0; i < vfx.smokeAges.length; i++) {
+    const life = vfx.smokeLifes[i];
+    if (vfx.smokeAges[i] < life) {
+      anySmokeAlive = true;
+      vfx.smokeAges[i] += safeDt;
+      const t = vfx.smokeAges[i] / life;
+      if (t >= 1) {
+        smokeAlphaArr[i] = 0;
+        smokeSizeArr[i] = 0;
+        smokeAgeNormArr[i] = 1;
+      } else {
+        const drag = Math.exp(-3.1 * safeDt);
+        const curlPhase = elapsedSec * 2.8 + vfx.smokeSeeds[i] * 14.0;
+        vfx.smokeVel[i * 3] = vfx.smokeVel[i * 3] * drag + Math.sin(curlPhase) * 0.11 * safeDt;
+        vfx.smokeVel[i * 3 + 1] = vfx.smokeVel[i * 3 + 1] * drag + 0.22 * safeDt;
+        vfx.smokeVel[i * 3 + 2] = vfx.smokeVel[i * 3 + 2] * drag + Math.cos(curlPhase * 0.7) * 0.05 * safeDt;
+        vfx.smokePos[i * 3] += vfx.smokeVel[i * 3] * safeDt;
+        vfx.smokePos[i * 3 + 1] += vfx.smokeVel[i * 3 + 1] * safeDt;
+        vfx.smokePos[i * 3 + 2] += vfx.smokeVel[i * 3 + 2] * safeDt;
+        const fadeIn = Math.min(1, t * 8.0);
+        const fadeOut = Math.pow(1 - t, 1.55);
+        smokeAlphaArr[i] = 0.56 * fadeIn * fadeOut;
+        smokeSizeArr[i] = 0.08 + 0.38 * Math.pow(t, 0.72);
+        smokeGlowArr[i] = flashGlowNorm * Math.max(0, 1 - t * 4.2);
+        smokeAgeNormArr[i] = t;
+      }
+    } else {
+      smokeAlphaArr[i] = 0;
+      smokeSizeArr[i] = 0;
+      smokeAgeNormArr[i] = 1;
+    }
+  }
+  rig.smokePoints.visible = anySmokeAlive;
+  if (anySmokeAlive) {
+    smokePosAttr.needsUpdate = true;
+    smokeAlphaAttr.needsUpdate = true;
+    smokeSizeAttr.needsUpdate = true;
+    smokeGlowAttr.needsUpdate = true;
+    smokeAgeNormAttr.needsUpdate = true;
   }
 }

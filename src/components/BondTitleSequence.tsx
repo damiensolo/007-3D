@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FastForward, Film, Volume2, VolumeX } from 'lucide-react';
+import { FastForward, Volume2, VolumeX } from 'lucide-react';
 import { IntroMode } from './DB5Viewport';
 
 interface BondTitleSequenceProps {
@@ -9,6 +9,7 @@ interface BondTitleSequenceProps {
   loadProgress: number;
   preludeActive: boolean;
   isPlayingAudio: boolean;
+  audioBlocked?: boolean;
   onToggleAudio: () => void;
   onSelectIntroMode?: (mode: IntroMode) => void;
   onPreludeComplete?: () => void;
@@ -16,7 +17,6 @@ interface BondTitleSequenceProps {
   onComplete: () => void;
 }
 
-type SequenceAct = 1 | 2 | 3 | 4;
 type SpyscapePhase =
   | 'build'
   | 'title'
@@ -33,7 +33,6 @@ const INTRO_OPTIONS: Array<{ id: IntroMode; short: string; desc: string }> = [
   { id: 'explode', short: 'A · EXPLODE', desc: 'Live 3D Side Profile & Exploded Sweep' },
   { id: 'hero', short: 'B · HERO', desc: 'Live 3D Front Grille → Wing Guns & Turntable' },
   { id: 'xray', short: 'C · X-RAY', desc: 'Live 3D Full X-Ray → Materialize' },
-  { id: 'classic', short: 'D · 1964', desc: 'Classic Binder / Brownjohn / Kleinman' },
 ];
 
 // Exact 007 × SPYSCAPE / 1962 Dr. No archival palette
@@ -54,17 +53,6 @@ const UPPER_DOT_IDS = Array.from({ length: 18 }, (_, i) => i + 1); // Rows 1–3
 const ROW4_DOT_IDS = [19, 20, 21, 22];
 const ROW5_DOT_IDS = [23, 24, 25, 26];
 
-const DR_NO_CHOREOGRAPHY = [
-  { cx: '18%', cy: '32%', size: 84, color: '#D4AF37', delay: '0.05s', dur: '1.15s' },
-  { cx: '34%', cy: '62%', size: 112, color: '#C42B2B', delay: '0.18s', dur: '1.20s' },
-  { cx: '52%', cy: '26%', size: 68, color: '#38BDF8', delay: '0.30s', dur: '1.10s' },
-  { cx: '66%', cy: '64%', size: 96, color: '#F4F1EA', delay: '0.12s', dur: '1.25s' },
-  { cx: '80%', cy: '34%', size: 104, color: '#D4AF37', delay: '0.26s', dur: '1.15s' },
-  { cx: '26%', cy: '48%', size: 58, color: '#10B981', delay: '0.42s', dur: '1.05s' },
-  { cx: '72%', cy: '48%', size: 64, color: '#C42B2B', delay: '0.36s', dur: '1.10s' },
-  { cx: '48%', cy: '52%', size: 124, color: '#D4AF37', delay: '0.48s', dur: '1.25s' },
-];
-
 export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
   introMode,
   introReplayNonce = 0,
@@ -72,13 +60,13 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
   loadProgress,
   preludeActive,
   isPlayingAudio,
+  audioBlocked = false,
   onToggleAudio,
   onSelectIntroMode,
   onPreludeComplete,
   onNearingEnd,
   onComplete,
 }) => {
-  const [act, setAct] = useState<SequenceAct>(1);
   const [spyPhase, setSpyPhase] = useState<SpyscapePhase>('build');
   const [minPreludeElapsed, setMinPreludeElapsed] = useState(false);
   const [preludeMounted, setPreludeMounted] = useState(preludeActive);
@@ -95,24 +83,12 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
 
   // Reset sequence & 007 × SPYSCAPE sequential dot timeline ONLY when introMode or replay nonce changes
   useEffect(() => {
-    setAct(1);
     setSpyPhase('build');
     setMinPreludeElapsed(false);
     setPreludeMounted(preludeActive);
     setTitleRevealed(false);
     setMinSequenceElapsed(false);
     setFadingOut(false);
-
-    if (introMode === 'classic') {
-      const t2 = window.setTimeout(() => setAct(2), 1450);
-      const t3 = window.setTimeout(() => setAct(3), 2750);
-      const tReady = window.setTimeout(() => setMinSequenceElapsed(true), 3650);
-      return () => {
-        window.clearTimeout(t2);
-        window.clearTimeout(t3);
-        window.clearTimeout(tReady);
-      };
-    }
 
     if (preludeActive) {
       // Continuous, overlapping 007 × SPYSCAPE dot-matrix & optical title timeline with zero dead pauses:
@@ -149,7 +125,7 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
   // Synchronized Handoff Gate: once BOTH model/shaders are 100% loaded AND the color swap completes,
   // extinguish .big-dot + morph the 7 surviving dots to #000000, then lift upward (-4vh) & fade into the live 3D DB5!
   useEffect(() => {
-    if (introMode === 'classic' || !preludeActive) return;
+    if (!preludeActive) return;
     if (!loading && minPreludeElapsed && spyPhase !== 'extinguish' && spyPhase !== 'exit') {
       setSpyPhase('extinguish');
     }
@@ -176,8 +152,8 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
 
   // For Live 3D Intros, start the 3D title reveal and sequence duration timer ONLY AFTER loading & prelude finish
   useEffect(() => {
-    if (introMode === 'classic' || loading || preludeActive) return;
-    const duration = introMode === 'hero' ? 6400 : introMode === 'explode' ? 5400 : 4600;
+    if (loading || preludeActive) return;
+    const duration = introMode === 'hero' ? 6400 : 5400;
     const tReveal = window.setTimeout(() => setTitleRevealed(true), 120);
     const tReady = window.setTimeout(() => setMinSequenceElapsed(true), duration);
     return () => {
@@ -189,9 +165,8 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
   useEffect(() => {
     if (!loading && !preludeActive && minSequenceElapsed && !fadingOut) {
       setFadingOut(true);
-      if (introMode === 'classic') setAct(4);
     }
-  }, [loading, preludeActive, minSequenceElapsed, fadingOut, introMode]);
+  }, [loading, preludeActive, minSequenceElapsed, fadingOut]);
 
   useEffect(() => {
     if (!fadingOut) return;
@@ -211,11 +186,9 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
       return;
     }
     setFadingOut(true);
-    if (introMode === 'classic') setAct(4);
   };
 
-  if (introMode !== 'classic') {
-    const stageLabel = loading
+  const stageLabel = loading
       ? loadProgress >= 92
         ? 'CALIBRATING STUDIO SHADERS'
         : loadProgress >= 72
@@ -354,30 +327,32 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
               </div>
             </div>
 
-            {/* Colossal Condensed White Display Typography & Right-Aligned Editorial Copy (Overlapping Rows 2–3 & L-Trio) */}
+            {/* Colossal Condensed White Display Typography & Right-Aligned Editorial Copy (Always mounted for zero-jank GPU transition) */}
             <div className="absolute top-0 left-0 z-20 flex flex-col items-end pt-[9vh] pl-[5vw] pr-[6vw] max-w-[90vw] pointer-events-none">
-              {showHeadline && (
-                <h1
-                  className="spyscape-title-focus font-display-bj text-white uppercase font-semibold tracking-[0.02em] text-left w-full"
-                  style={{
-                    fontSize: 'clamp(44px, 11.2vw, 172px)',
-                    lineHeight: '0.86em',
-                  }}
-                >
-                  ASTON MARTIN DB5
-                </h1>
-              )}
+              <h1
+                className={`spyscape-title-focus font-display-bj text-white uppercase font-semibold tracking-[0.02em] text-left w-full ${
+                  showHeadline ? 'is-visible' : ''
+                }`}
+                style={{
+                  fontSize: 'clamp(44px, 11.2vw, 172px)',
+                  lineHeight: '0.86em',
+                }}
+              >
+                ASTON MARTIN DB5
+              </h1>
 
-              {showBodyCopy && (
-                <div className="spyscape-copy-in w-[46vw] max-w-[540px] min-w-[260px] pt-[3vh] text-left">
-                  <p className="text-[14px] sm:text-[17px] font-light leading-[1.62] tracking-[0.02em] text-white/90">
-                    An interactive 3D dossier of James Bond&apos;s 1964 Aston Martin DB5 —
-                    engineered by Q-Branch for special operations. Inspect the Silver Birch
-                    coachwork and deploy concealed Browning wing guns, revolving number plates,
-                    oil slick, and passenger ejector seat.
-                  </p>
-                </div>
-              )}
+              <div
+                className={`spyscape-copy-in w-[46vw] max-w-[540px] min-w-[260px] pt-[3vh] text-left ${
+                  showBodyCopy ? 'is-visible' : ''
+                }`}
+              >
+                <p className="text-[14px] sm:text-[17px] font-light leading-[1.62] tracking-[0.02em] text-white/90">
+                  An interactive 3D dossier of James Bond&apos;s 1964 Aston Martin DB5 —
+                  engineered by Q-Branch for special operations. Inspect the Silver Birch
+                  coachwork and deploy concealed Browning wing guns, revolving number plates,
+                  oil slick, and passenger ejector seat.
+                </p>
+              </div>
             </div>
           </div>
         )}
@@ -453,11 +428,13 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
               className={`flex items-center gap-2 px-3 py-1.5 rounded-[1px] font-mono-bj text-[10px] font-bold uppercase tracking-[0.18em] border transition cursor-pointer ${
                 isPlayingAudio
                   ? 'bg-[#D4AF37] text-[#050505] border-[#D4AF37]'
-                  : 'bg-[#0a0a0c]/90 text-[#F4F1EA]/80 border-[#F4F1EA]/25 hover:border-[#D4AF37]'
+                  : audioBlocked
+                    ? 'bg-[#0a0a0c]/95 text-[#D4AF37] border-[#D4AF37] animate-pulse'
+                    : 'bg-[#0a0a0c]/90 text-[#F4F1EA]/80 border-[#F4F1EA]/25 hover:border-[#D4AF37]'
               }`}
             >
               {isPlayingAudio ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-              <span>{isPlayingAudio ? '007 THEME' : 'AUDIO'}</span>
+              <span>{isPlayingAudio ? '007 THEME' : audioBlocked ? 'CLICK FOR AUDIO' : 'AUDIO'}</span>
             </button>
 
             <button
@@ -476,222 +453,4 @@ export const BondTitleSequence: React.FC<BondTitleSequenceProps> = ({
         </div>
       </div>
     );
-  }
-
-  // Option D: Classic 2D Maurice Binder × Robert Brownjohn × Daniel Kleinman Title Sequence
-  return (
-    <div
-      className={`fixed inset-0 z-50 overflow-hidden bg-[#050505] text-[#F4F1EA] select-none transition-all duration-700 ease-out ${
-        act === 4 || fadingOut ? 'opacity-0 pointer-events-none scale-[1.08]' : 'opacity-100'
-      }`}
-      aria-label="007 Opening Title Sequence"
-    >
-      <div className="absolute inset-0 gf-projector-vignette pointer-events-none" />
-      <div className="absolute inset-0 gf-film-grain opacity-85 pointer-events-none" />
-
-      <div className="absolute top-6 left-6 w-7 h-7 border-t-2 border-l-2 border-[#D4AF37]/60 pointer-events-none" />
-      <div className="absolute top-6 right-6 w-7 h-7 border-t-2 border-r-2 border-[#D4AF37]/60 pointer-events-none" />
-      <div className="absolute bottom-6 left-6 w-7 h-7 border-b-2 border-l-2 border-[#D4AF37]/60 pointer-events-none" />
-      <div className="absolute bottom-6 right-6 w-7 h-7 border-b-2 border-r-2 border-[#D4AF37]/60 pointer-events-none" />
-
-      <div className="relative z-20 flex items-center justify-between px-8 pt-7 font-mono-bj text-[10px] tracking-[0.26em] uppercase text-[#F4F1EA]/55">
-        <div className="flex items-center gap-2.5">
-          <Film className="w-3.5 h-3.5 text-[#D4AF37]" />
-          <span>EON / Q-BRANCH · 35MM OPTICAL PRINT</span>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className="text-[#D4AF37]">
-            {act === 1
-              ? 'ACT I · BINDER GUN BARREL'
-              : act === 2
-                ? 'ACT II · DR. NO DOTS × BROWNJOHN DB5'
-                : act === 3
-                  ? 'ACT III · KLEINMAN SYMBOLISM'
-                  : 'ACT IV · IRIS REVEAL'}
-          </span>
-          <span className="text-[#F4F1EA]/35">|</span>
-          <span>{loadProgress > 0 ? `${loadProgress}%` : 'INIT'}</span>
-        </div>
-      </div>
-
-      <div className="relative z-10 w-full h-[calc(100%-120px)] flex flex-col items-center justify-center px-6 overflow-hidden">
-        {act === 1 && (
-          <div className="relative w-full h-full flex flex-col items-center justify-center">
-            <div
-              className="absolute w-9 h-9 rounded-full bg-[#F4F1EA] pointer-events-none"
-              style={{ animation: 'binder-walk-dot 0.95s ease-in-out forwards' }}
-            />
-            <div
-              className="relative w-[340px] h-[340px] sm:w-[440px] sm:h-[440px] flex items-center justify-center rounded-full overflow-hidden border border-[#F4F1EA]/20 shadow-[0_0_90px_rgba(0,0,0,0.95)]"
-              style={{ animation: 'barrel-pan 1.35s cubic-bezier(0.22, 1, 0.36, 1) forwards' }}
-            >
-              <div
-                className="absolute inset-0 bg-gradient-to-b from-[#C42B2B]/85 via-[#991B1B]/65 to-transparent pointer-events-none z-10"
-                style={{ animation: 'blood-drip 0.65s ease-in 0.72s both' }}
-              />
-              <div
-                className="absolute w-28 h-28 rounded-full border-4 border-[#FFF3C4] bg-[#D4AF37]/30 pointer-events-none z-20"
-                style={{ animation: 'muzzle-flash-ring 1.35s ease-out forwards' }}
-              />
-              <svg viewBox="0 0 320 320" className="w-full h-full relative z-0">
-                <defs>
-                  <radialGradient id="binderBarrelShade" cx="50%" cy="50%" r="50%">
-                    <stop offset="0%" stopColor="#18181b" />
-                    <stop offset="55%" stopColor="#09090b" />
-                    <stop offset="100%" stopColor="#020203" />
-                  </radialGradient>
-                </defs>
-                <circle cx="160" cy="160" r="158" fill="url(#binderBarrelShade)" />
-                {Array.from({ length: 10 }).map((_, i) => {
-                  const a = (i * 36 * Math.PI) / 180;
-                  const xInner = 160 + Math.cos(a) * 62;
-                  const yInner = 160 + Math.sin(a) * 62;
-                  const xMid = 160 + Math.cos(a + 0.24) * 112;
-                  const yMid = 160 + Math.sin(a + 0.24) * 112;
-                  const xOuter = 160 + Math.cos(a + 0.44) * 158;
-                  const yOuter = 160 + Math.sin(a + 0.44) * 158;
-                  return (
-                    <g key={i}>
-                      <path
-                        d={`M ${xInner} ${yInner} Q ${xMid} ${yMid} ${xOuter} ${yOuter}`}
-                        fill="none"
-                        stroke="#F4F1EA"
-                        strokeOpacity="0.48"
-                        strokeWidth="6"
-                      />
-                      <path
-                        d={`M ${xInner} ${yInner} Q ${xMid} ${yMid} ${xOuter} ${yOuter}`}
-                        fill="none"
-                        stroke="#050505"
-                        strokeOpacity="0.65"
-                        strokeWidth="2"
-                      />
-                    </g>
-                  );
-                })}
-                <circle cx="160" cy="160" r="64" fill="#050505" stroke="#F4F1EA" strokeOpacity="0.7" strokeWidth="2" />
-                <text
-                  x="160"
-                  y="167"
-                  textAnchor="middle"
-                  className="font-display-bj"
-                  fill="#F4F1EA"
-                  fontSize="24"
-                  fontWeight="700"
-                  letterSpacing="6"
-                >
-                  007
-                </text>
-              </svg>
-            </div>
-          </div>
-        )}
-
-        {act === 2 && (
-          <div className="relative w-full h-full flex flex-col items-center justify-center text-center">
-            <div className="absolute inset-0 pointer-events-none overflow-hidden">
-              {DR_NO_CHOREOGRAPHY.map((dot, idx) => (
-                <div
-                  key={idx}
-                  className="absolute rounded-full -translate-x-1/2 -translate-y-1/2 mix-blend-screen"
-                  style={{
-                    left: dot.cx,
-                    top: dot.cy,
-                    width: dot.size,
-                    height: dot.size,
-                    backgroundColor: dot.color,
-                    animation: `dr-no-dot-pop ${dot.dur} cubic-bezier(0.22, 1, 0.36, 1) ${dot.delay} infinite`,
-                  }}
-                />
-              ))}
-            </div>
-            <div className="relative z-10 max-w-3xl w-full flex flex-col items-center">
-              <div className="font-mono-bj text-[10px] tracking-[0.38em] uppercase text-[#D4AF37] mb-2">
-                ALBERT R. BROCCOLI &amp; HARRY SALTZMAN PRESENT
-              </div>
-              <div className="font-display-bj text-4xl sm:text-5xl font-bold tracking-[0.26em] gf-gold-sweep-text py-4 border-y border-[#D4AF37]/35">
-                GOLDFINGER // DB5
-              </div>
-              <div className="font-mono-bj text-[10px] tracking-[0.32em] uppercase text-[#F4F1EA]/65 mt-4">
-                DR. NO CHROMATIC MOTIF × BROWNJOHN OPTICAL TITLES
-              </div>
-            </div>
-          </div>
-        )}
-
-        {(act === 3 || act === 4) && (
-          <div className="relative max-w-2xl w-full flex flex-col items-center text-center">
-            <div className="font-mono-bj text-[10px] tracking-[0.34em] uppercase text-[#D4AF37] mb-4">
-              Q-BRANCH TECHNICAL DOSSIER · BMT 216A
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 w-full max-w-xl">
-              {[
-                { code: '01', name: 'BROWNING .30', sub: 'WING GUNS' },
-                { code: '02', name: 'BORRANI HUB', sub: 'TYRE SLASHERS' },
-                { code: '03', name: 'MARTIN-BAKER', sub: 'EJECTOR SEAT' },
-                { code: '04', name: 'REVOLVING', sub: 'BMT 216A' },
-              ].map((item) => (
-                <div key={item.code} className="relative p-3 border border-[#D4AF37]/40 bg-[#08080a] text-left">
-                  <div className="font-mono-bj text-[9px] text-[#D4AF37] tracking-widest">//{item.code}</div>
-                  <div className="font-display-bj text-sm font-bold tracking-wider text-[#F4F1EA] mt-1">{item.name}</div>
-                  <div className="font-mono-bj text-[9px] text-[#F4F1EA]/55 tracking-wider mt-0.5">{item.sub}</div>
-                  <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 bg-[#D4AF37]" />
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      <div className="relative z-20 flex flex-wrap items-center justify-between gap-3 px-8 pb-7">
-        <div className="flex items-center gap-1.5 bg-[#050505]/85 p-1 border border-[#F4F1EA]/15">
-          {INTRO_OPTIONS.map((opt) => {
-            const active = opt.id === introMode;
-            return (
-              <button
-                key={opt.id}
-                onClick={() => onSelectIntroMode?.(opt.id)}
-                className={`px-2 py-1 rounded-[1px] font-mono-bj text-[10px] font-bold tracking-wider transition cursor-pointer ${
-                  active
-                    ? 'bg-[#D4AF37] text-[#050505]'
-                    : 'text-[#F4F1EA]/70 hover:text-[#F4F1EA] hover:bg-[#141416]'
-                }`}
-                title={opt.desc}
-              >
-                {opt.short}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            onClick={onToggleAudio}
-            data-audio-toggle="true"
-            className={`flex items-center gap-2 px-3 py-1.5 rounded-[1px] font-mono-bj text-[10px] font-bold uppercase tracking-[0.18em] border transition cursor-pointer ${
-              isPlayingAudio
-                ? 'bg-[#D4AF37] text-[#050505] border-[#D4AF37]'
-                : 'bg-[#0a0a0c] text-[#F4F1EA]/80 border-[#F4F1EA]/25 hover:border-[#D4AF37]'
-            }`}
-          >
-            {isPlayingAudio ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-            <span>{isPlayingAudio ? '007 THEME' : 'AUDIO'}</span>
-          </button>
-
-          <button
-            onClick={handleSkip}
-            disabled={loading}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-[1px] font-display-bj text-xs font-bold tracking-[0.18em] border transition ${
-              loading
-                ? 'bg-[#0a0a0c] text-[#F4F1EA]/30 border-[#F4F1EA]/10 cursor-not-allowed'
-                : 'bg-[#0a0a0c] text-[#D4AF37] border-[#D4AF37]/60 hover:bg-[#D4AF37] hover:text-[#050505] cursor-pointer'
-            }`}
-          >
-            <span>{loading ? `LOADING ${loadProgress}%` : 'SKIP TITLES'}</span>
-            <FastForward className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
-    </div>
-  );
 };

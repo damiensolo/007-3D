@@ -43,7 +43,7 @@ interface InternalPart extends DB5Part {
 }
 
 export type FilmLookMode = 'original' | 'subtle' | 'technicolor';
-export type IntroMode = 'explode' | 'hero' | 'xray' | 'classic';
+export type IntroMode = 'explode' | 'hero' | 'xray';
 
 interface DB5ViewportProps {
   explode: number;
@@ -920,8 +920,10 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
       return outBox;
     };
 
-    loader.load(
-      '/models/db5.glb',
+    const loadStartTimer = window.setTimeout(() => {
+      if (disposed) return;
+      loader.load(
+        '/models/db5.glb',
       async (gltf) => {
         if (disposed) return;
 
@@ -2674,9 +2676,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
         }
         pivot.attach(part.mesh);
         part.basePosition.copy(part.mesh.position);
-        if (part.label.includes('Chrome Trim & Handle')) {
-          part.mesh.userData.doorHandleSide = isLeftDoor ? 'left' : 'right';
-        }
+        part.mesh.userData.doorHandleSide = isLeftDoor ? 'left' : 'right';
       } else if (part.subsystem === 'hood_trunk' && lowerMeshName.includes('hood')) {
         if (part.mesh.parent) {
           part.mesh.parent.matrixWorld.decompose(tmpDoorPos, tmpDoorQuat, tmpDoorScale);
@@ -2692,6 +2692,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
         }
         trunkPivot.attach(part.mesh);
         part.basePosition.copy(part.mesh.position);
+        part.mesh.userData.panelToggle = 'trunk';
         if (lowerMeshName.includes('mi_exhaust_008') || lowerMeshName.includes('mi_light1')) {
           registerCarLightMat(part.mesh, 'plate_light');
         }
@@ -2751,7 +2752,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     studioFloorMat.uniforms.uEdgeColor.value.copy(initTgt.bgCol);
 
     const applyInitialIntroCamera = () => {
-      if (!introActiveRef.current || introModeRef.current === 'classic') {
+      if (!introActiveRef.current) {
         camera.position.set(4.2, 2.0, 4.6);
         controls.target.set(0, 0.65, 0);
       } else if (introModeRef.current === 'explode') {
@@ -2786,6 +2787,8 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
       for (const rig of gunRigsRef.current) {
         rig.gunCarriage.visible = show;
         rig.muzzleFlash.visible = show;
+        rig.sparkPoints.visible = show;
+        rig.smokePoints.visible = show;
       }
       gadgetsRig.outerBevelMesh.visible = show;
       gadgetsRig.innerFlangeMesh.visible = show;
@@ -2806,6 +2809,8 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     controls.update();
     renderer.shadowMap.needsUpdate = true;
     renderer.compile(scene, camera);
+    await yieldFrame();
+    if (disposed) return;
     renderer.render(scene, camera);
     toggleHiddenMeshesForWarmup(false);
 
@@ -2845,12 +2850,13 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
         onLoadProgressRef.current(Math.min(68, Math.round((xhr.loaded / xhr.total) * 68)));
       }
     },
-    (err) => {
-      if (disposed) return;
-      console.error('Failed to load DB5 GLB:', err);
-      onPartsLoaded([], err instanceof Error ? err.message : 'Failed to load 3D model');
-    }
-  );
+      (err) => {
+        if (disposed) return;
+        console.error('Failed to load DB5 GLB:', err);
+        onPartsLoaded([], err instanceof Error ? err.message : 'Failed to load 3D model');
+      }
+      );
+    }, 1850);
 
   // Raycasting for hover & click (throttled and skipped during intro/orbiting so 360k triangles aren't brute-forced every frame)
   const raycaster = new THREE.Raycaster();
@@ -2925,7 +2931,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     const hit = getHit(e.clientX, e.clientY);
     const hitObj = hit?.object ?? null;
     const doorHandleSide = hitObj?.userData.doorHandleSide as 'left' | 'right' | undefined;
-    if (doorHandleSide && hit && hit.point.y < 0.88) {
+    if (doorHandleSide && hit) {
       if (doorHandleSide === 'left') {
         leftDoorOpenRef.current = !leftDoorOpenRef.current;
       } else {
@@ -3133,7 +3139,6 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     // Live 3D Intro Choreography (Option A: 'explode', Option B: 'hero', Option C: 'xray')
     const isLive3DIntro =
       introActiveRef.current &&
-      introModeRef.current !== 'classic' &&
       partsRef.current.length > 0;
 
     if (
@@ -3146,7 +3151,8 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     prevIntroNonce = introReplayNonceRef.current;
 
     let introExplodeOverride: number | null = null;
-    let introXrayOpacity: number | null = null;
+    let introXrayInternalP: number | null = null;
+    let introXrayExteriorP: number | null = null;
     let introGunDeployOverride: number | null = null;
     let introIsFiringOverride: boolean | null = null;
 
@@ -3304,22 +3310,19 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           introIsFiringOverride = false;
         }
       } else if (mode === 'xray') {
-        // Option C (4.6s): Full See-Through X-Ray Reveal -> Smooth Materialization to Full Render
-        const camP = smootherstep(THREE.MathUtils.clamp(introTimer / 4.6, 0, 1));
+        // Option C (5.4s): Full See-Through X-Ray Reveal (including all Q-Branch gadgets) -> Staggered Smooth Materialization
+        const camP = smootherstep(THREE.MathUtils.clamp(introTimer / 5.4, 0, 1));
         const azimuth = THREE.MathUtils.lerp(-2.35, 0.74, camP);
-        const radius = THREE.MathUtils.lerp(5.25, 6.23, camP);
+        const radius = THREE.MathUtils.lerp(5.15, 6.23, camP);
         introCamPos.set(
           Math.sin(azimuth) * radius,
-          THREE.MathUtils.lerp(1.22, 2.0, camP),
+          THREE.MathUtils.lerp(1.24, 2.0, camP),
           Math.cos(azimuth) * radius
         );
         introCamTarget.set(0, 0.65, 0);
 
-        if (introTimer < 2.2) {
-          introXrayOpacity = 0.0; // 0 = full X-Ray
-        } else {
-          introXrayOpacity = smootherstep(THREE.MathUtils.clamp((introTimer - 2.2) / 1.8, 0, 1));
-        }
+        introXrayInternalP = smootherstep(THREE.MathUtils.clamp((introTimer - 2.1) / 1.7, 0, 1));
+        introXrayExteriorP = smootherstep(THREE.MathUtils.clamp((introTimer - 2.7) / 2.3, 0, 1));
       }
 
       camera.position.copy(introCamPos);
@@ -3328,40 +3331,80 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
       scene.environmentIntensity = 1.0;
     }
 
-    // Apply or restore temporary Full X-Ray intro materialization (all meshes transparent in X-Ray -> 1.0 full render)
-    if (introXrayOpacity !== null && introXrayOpacity < 0.995) {
+    // Apply or restore temporary Full X-Ray intro materialization across ALL parts & Q-Branch companions
+    const applyXrayMat = (
+      mat: THREE.Material,
+      p: number,
+      baseAlpha: number,
+      emissiveHex: number,
+      emissivePeak: number,
+      keepDepthWrite: boolean
+    ) => {
+      if (!(mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial)) return;
+      if (mat.userData.origOpacity === undefined) {
+        mat.userData.origOpacity = mat.opacity;
+        mat.userData.origTransparent = mat.transparent;
+        mat.userData.origEmissive = mat.emissive ? mat.emissive.clone() : new THREE.Color(0x000000);
+        mat.userData.origEmissiveIntensity = mat.emissiveIntensity ?? 1;
+      }
+      const targetAlpha = THREE.MathUtils.lerp(baseAlpha, mat.userData.origOpacity, p);
+      mat.transparent = p < 0.995 || mat.userData.origTransparent;
+      mat.opacity = targetAlpha;
+      mat.depthWrite = keepDepthWrite
+        ? !mat.userData.origTransparent
+        : p >= 0.995 && !mat.userData.origTransparent;
+      if (p >= 0.995) {
+        mat.emissive.copy(mat.userData.origEmissive);
+        mat.emissiveIntensity = mat.userData.origEmissiveIntensity;
+      } else {
+        mat.emissive.setHex(emissiveHex);
+        mat.emissiveIntensity = emissivePeak * (1.0 - p);
+      }
+    };
+
+    const restoreXrayMat = (mat: THREE.Material) => {
+      if (!(mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial)) return;
+      if (mat.userData.origOpacity !== undefined) {
+        mat.transparent = mat.userData.origTransparent;
+        mat.opacity = mat.userData.origOpacity;
+        mat.depthWrite = !mat.userData.origTransparent;
+        mat.emissive.copy(mat.userData.origEmissive);
+        mat.emissiveIntensity = mat.userData.origEmissiveIntensity;
+      }
+    };
+
+    if (introXrayInternalP !== null && introXrayExteriorP !== null && introXrayExteriorP < 0.995) {
       xrayWasApplied = true;
       for (const part of partsRef.current) {
-        part.originalMaterials.forEach((mat) => {
-          if (!(mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial)) return;
-          if (mat.userData.origOpacity === undefined) {
-            mat.userData.origOpacity = mat.opacity;
-            mat.userData.origTransparent = mat.transparent;
-            mat.userData.origEmissive = mat.emissive ? mat.emissive.clone() : new THREE.Color(0x000000);
-            mat.userData.origEmissiveIntensity = mat.emissiveIntensity ?? 1;
-          }
-          const baseXrayAlpha = 0.11;
-          const targetAlpha = THREE.MathUtils.lerp(baseXrayAlpha, mat.userData.origOpacity, introXrayOpacity);
-          mat.transparent = introXrayOpacity < 0.96 || mat.userData.origTransparent;
-          mat.opacity = targetAlpha;
-          mat.depthWrite = introXrayOpacity > 0.88 && !mat.userData.origTransparent;
-          mat.emissive.set('#38bdf8');
-          mat.emissiveIntensity = 0.05 * (1.0 - introXrayOpacity);
-        });
+        const isInternal =
+          part.isQBranch ||
+          part.subsystem === 'powertrain' ||
+          part.subsystem === 'cabin' ||
+          part.subsystem === 'qbranch_weapons' ||
+          part.subsystem === 'qbranch_gadgets' ||
+          part.subsystem === 'qbranch_cockpit';
+        const p = isInternal ? introXrayInternalP : introXrayExteriorP;
+        const baseAlpha = isInternal ? 0.44 : 0.085;
+        const emissiveHex = part.isQBranch ? 0xd4af37 : 0x38bdf8;
+        const emissivePeak = isInternal ? 0.24 : 0.08;
+        part.originalMaterials.forEach((mat) =>
+          applyXrayMat(mat, p, baseAlpha, emissiveHex, emissivePeak, isInternal)
+        );
+      }
+      for (const comp of companionPartsRef.current) {
+        const mats = Array.isArray(comp.mesh.material) ? comp.mesh.material : [comp.mesh.material];
+        mats.forEach((mat) =>
+          applyXrayMat(mat, introXrayInternalP!, 0.44, 0xd4af37, 0.24, true)
+        );
       }
     } else if (xrayWasApplied) {
       xrayWasApplied = false;
       for (const part of partsRef.current) {
-        part.originalMaterials.forEach((mat) => {
-          if (!(mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial)) return;
-          if (mat.userData.origOpacity !== undefined) {
-            mat.transparent = mat.userData.origTransparent;
-            mat.opacity = mat.userData.origOpacity;
-            mat.depthWrite = !mat.userData.origTransparent;
-            mat.emissive.copy(mat.userData.origEmissive);
-            mat.emissiveIntensity = mat.userData.origEmissiveIntensity;
-          }
-        });
+        part.originalMaterials.forEach(restoreXrayMat);
+      }
+      for (const comp of companionPartsRef.current) {
+        const mats = Array.isArray(comp.mesh.material) ? comp.mesh.material : [comp.mesh.material];
+        mats.forEach(restoreXrayMat);
       }
     }
 
@@ -3461,7 +3504,8 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
         currentGunDeploy,
         effectiveFiring,
         elapsed,
-        currentExplode > 0.01
+        currentExplode > 0.01,
+        dt
       );
     }
 
@@ -3566,6 +3610,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
 
   return () => {
     disposed = true;
+    window.clearTimeout(loadStartTimer);
     cancelAnimationFrame(animId);
     resizeObserver.disconnect();
     renderer.domElement.removeEventListener('pointerdown', handlePointerDown);

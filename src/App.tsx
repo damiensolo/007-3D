@@ -99,6 +99,7 @@ export function App() {
   // Background soundtrack state (auto-starts on intro load; unlocks on first interaction if browser blocks autoplay)
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+  const [audioBlocked, setAudioBlocked] = useState(false);
   const [isMutedAudio, setIsMutedAudio] = useState(false);
   const [audioVolume, setAudioVolume] = useState(0.45);
   const userPausedAudioRef = useRef(false);
@@ -123,6 +124,7 @@ export function App() {
       window.removeEventListener('pointerdown', handleFirstGesture, true);
       window.removeEventListener('keydown', handleFirstGesture, true);
       window.removeEventListener('touchstart', handleFirstGesture, true);
+      audio.removeEventListener('loadedmetadata', handleCanPlay);
       audio.removeEventListener('loadeddata', handleCanPlay);
       audio.removeEventListener('canplay', handleCanPlay);
     };
@@ -132,6 +134,7 @@ export function App() {
       if (!audio.paused) {
         unlocked = true;
         setIsPlayingAudio(true);
+        setAudioBlocked(false);
         cleanupListeners();
         return;
       }
@@ -141,10 +144,13 @@ export function App() {
           if (disposed) return;
           unlocked = true;
           setIsPlayingAudio(true);
+          setAudioBlocked(false);
           cleanupListeners();
         })
         .catch(() => {
-          // Browser autoplay policy blocked unmuted audio; will retry on first user gesture
+          if (!disposed) {
+            setAudioBlocked(true);
+          }
         });
     };
 
@@ -161,11 +167,9 @@ export function App() {
       tryStartAudio();
     };
 
-    if (audio.readyState === 0) {
-      audio.load();
-    }
     tryStartAudio();
 
+    audio.addEventListener('loadedmetadata', handleCanPlay);
     audio.addEventListener('loadeddata', handleCanPlay);
     audio.addEventListener('canplay', handleCanPlay);
     window.addEventListener('pointerdown', handleFirstGesture, true);
@@ -194,7 +198,7 @@ export function App() {
   );
 
   const handleCycleIntroMode = useCallback(() => {
-    const order: IntroMode[] = ['explode', 'hero', 'xray', 'classic'];
+    const order: IntroMode[] = ['explode', 'hero', 'xray'];
     const next = order[(order.indexOf(introMode) + 1) % order.length];
     handleSelectAndPlayIntro(next);
   }, [introMode, handleSelectAndPlayIntro]);
@@ -646,16 +650,14 @@ return (
       <button
         onClick={handleCycleIntroMode}
         className="flex items-center gap-1 px-1.5 py-0.5 rounded-[1px] font-mono-bj text-[10px] font-bold uppercase tracking-wider text-[#F4F1EA]/85 border border-[#F4F1EA]/20 hover:border-[#D4AF37] hover:text-[#D4AF37] transition cursor-pointer"
-        title="Compare Intro Versions (A: Explode · B: Hero · C: X-Ray · D: 1964 Classic)"
+        title="Compare Intro Versions (A: Explode · B: Hero · C: X-Ray)"
       >
         <span>
           {introMode === 'explode'
             ? 'INTRO A'
             : introMode === 'hero'
               ? 'INTRO B'
-              : introMode === 'xray'
-                ? 'INTRO C'
-                : 'INTRO D'}
+              : 'INTRO C'}
         </span>
       </button>
 
@@ -693,7 +695,7 @@ return (
       onCabinAction={handleCabinAction}
     />
 
-    {/* 007 Opening Title Sequence & Loader (A: Dr. No Prelude -> Live 3D Explode, B: Live 3D Hero, C: Live 3D X-Ray, D: 1964 Classic) */}
+    {/* 007 Opening Title Sequence & Loader (A: Dr. No Prelude -> Live 3D Explode, B: Live 3D Hero, C: Live 3D X-Ray) */}
     {showTitles && (
       <BondTitleSequence
         introMode={introMode}
@@ -702,6 +704,7 @@ return (
         loadProgress={loadProgress}
         preludeActive={preludeActive}
         isPlayingAudio={isPlayingAudio}
+        audioBlocked={audioBlocked}
         onToggleAudio={togglePlayAudio}
         onSelectIntroMode={handleSelectAndPlayIntro}
         onPreludeComplete={handlePreludeComplete}
