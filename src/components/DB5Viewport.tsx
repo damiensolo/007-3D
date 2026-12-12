@@ -2814,6 +2814,57 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     renderer.render(scene, camera);
     toggleHiddenMeshesForWarmup(false);
 
+    // Pre-warm ghosted transparent shader state on exterior parts so Intro C (X-Ray) and Isolate Mode
+    // never trigger a first-frame shader/pipeline stall.
+    await yieldFrame();
+    if (disposed) return;
+    const isXrayExteriorShell = (part: (typeof internalParts)[number]) => {
+      if (
+        part.subsystem === 'powertrain' ||
+        part.subsystem === 'cabin' ||
+        part.subsystem === 'qbranch_weapons' ||
+        part.subsystem === 'qbranch_cockpit'
+      ) {
+        return false;
+      }
+      if (part.subsystem === 'qbranch_gadgets') {
+        const lower = `${part.label} ${part.meshName}`.toLowerCase();
+        return (
+          lower.includes('plate') ||
+          lower.includes('overrider') ||
+          lower.includes('roof') ||
+          lower.includes('taillight') ||
+          lower.includes('lamp') ||
+          lower.includes('spinner')
+        );
+      }
+      return true;
+    };
+
+    const warmedTransparentMats: THREE.Material[] = [];
+    for (const part of internalParts) {
+      if (!isXrayExteriorShell(part)) continue;
+      for (const mat of part.originalMaterials) {
+        if (
+          (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial) &&
+          !mat.userData.origTransparent
+        ) {
+          mat.transparent = true;
+          mat.opacity = 0.08;
+          mat.depthWrite = false;
+          warmedTransparentMats.push(mat);
+        }
+      }
+    }
+    if (warmedTransparentMats.length > 0) {
+      renderer.render(scene, camera);
+      for (const mat of warmedTransparentMats) {
+        mat.transparent = mat.userData.origTransparent;
+        mat.opacity = mat.userData.origOpacity;
+        mat.depthWrite = !mat.userData.origTransparent;
+      }
+    }
+
     if (onLoadProgressRef.current) onLoadProgressRef.current(97);
     await yieldFrame();
     if (disposed) return;
@@ -2823,6 +2874,8 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     controls.target.set(0, 0.65, 0);
     controls.update();
     renderer.render(scene, camera);
+    await yieldFrame();
+    if (disposed) return;
 
     applyInitialIntroCamera();
     renderer.shadowMap.needsUpdate = true;
@@ -2839,6 +2892,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
       if (disposed) return;
       clock.start();
       introTimer = 0;
+      introStartPerfMs = performance.now();
       prevIntroActive = introActiveRef.current;
       prevIntroNonce = introReplayNonceRef.current;
       animate();
@@ -3008,7 +3062,13 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
   let preludeParkedFrameRendered = false;
   let prevIntroNonce = introReplayNonceRef.current;
   let introTimer = 0;
+  let introStartPerfMs = performance.now();
   let xrayWasApplied = false;
+  let currentXrayTime = -1.0;
+  let lastAppliedXrayTime = -99.0;
+  const xrayPartZNorm = new Map<string, number>();
+  const xrayTmpBox = new THREE.Box3();
+  const xrayTmpCenter = new THREE.Vector3();
   let prevGadgetMask = 0;
   let gadgetShadowHoldTimer = 0;
   const introCamPos = new THREE.Vector3();
@@ -3076,6 +3136,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
       preludeParkedFrameRendered = false;
       clock.start();
       introTimer = 0;
+      introStartPerfMs = performance.now();
       prevIntroActive = introActiveRef.current;
       prevIntroNonce = introReplayNonceRef.current;
     }
@@ -3146,18 +3207,20 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
       introReplayNonceRef.current !== prevIntroNonce
     ) {
       introTimer = 0;
+      introStartPerfMs = performance.now();
+      lastAppliedXrayTime = -99.0;
     }
     prevIntroActive = introActiveRef.current;
     prevIntroNonce = introReplayNonceRef.current;
 
     let introExplodeOverride: number | null = null;
-    let introXrayInternalP: number | null = null;
-    let introXrayExteriorP: number | null = null;
+    let introXrayActiveTime: number | null = null;
     let introGunDeployOverride: number | null = null;
     let introIsFiringOverride: boolean | null = null;
 
     if (isLive3DIntro) {
-      introTimer += Math.min(dt, 0.05);
+      // Lock introTimer to wall-clock time so 3D choreography stays 100% synchronized with BondTitleSequence
+      introTimer = Math.max(0, (performance.now() - introStartPerfMs) / 1000);
       const mode = introModeRef.current;
       const smootherstep = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
 
@@ -3310,7 +3373,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
           introIsFiringOverride = false;
         }
       } else if (mode === 'xray') {
-        // Option C (5.4s): Full See-Through X-Ray Reveal (including all Q-Branch gadgets) -> Staggered Smooth Materialization
+        // Option C (5.4s): Real Isolate-Style Ghosted X-Ray -> Smooth Nose-to-Tail Wave Materialization (1.45s..4.55s) & 0.85s Hero Settle
         const camP = smootherstep(THREE.MathUtils.clamp(introTimer / 5.4, 0, 1));
         const azimuth = THREE.MathUtils.lerp(-2.35, 0.74, camP);
         const radius = THREE.MathUtils.lerp(5.15, 6.23, camP);
@@ -3321,8 +3384,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
         );
         introCamTarget.set(0, 0.65, 0);
 
-        introXrayInternalP = smootherstep(THREE.MathUtils.clamp((introTimer - 2.1) / 1.7, 0, 1));
-        introXrayExteriorP = smootherstep(THREE.MathUtils.clamp((introTimer - 2.7) / 2.3, 0, 1));
+        introXrayActiveTime = introTimer;
       }
 
       camera.position.copy(introCamPos);
@@ -3331,15 +3393,8 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
       scene.environmentIntensity = 1.0;
     }
 
-    // Apply or restore temporary Full X-Ray intro materialization across ALL parts & Q-Branch companions
-    const applyXrayMat = (
-      mat: THREE.Material,
-      p: number,
-      baseAlpha: number,
-      emissiveHex: number,
-      emissivePeak: number,
-      keepDepthWrite: boolean
-    ) => {
+    // Apply or restore Isolate-style Ghosted X-Ray with zero-pop depth lock & nose-to-tail spatial sweep
+    const applyXrayMat = (mat: THREE.Material, p: number) => {
       if (!(mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial)) return;
       if (mat.userData.origOpacity === undefined) {
         mat.userData.origOpacity = mat.opacity;
@@ -3347,18 +3402,21 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
         mat.userData.origEmissive = mat.emissive ? mat.emissive.clone() : new THREE.Color(0x000000);
         mat.userData.origEmissiveIntensity = mat.emissiveIntensity ?? 1;
       }
-      const targetAlpha = THREE.MathUtils.lerp(baseAlpha, mat.userData.origOpacity, p);
-      mat.transparent = p < 0.995 || mat.userData.origTransparent;
-      mat.opacity = targetAlpha;
-      mat.depthWrite = keepDepthWrite
-        ? !mat.userData.origTransparent
-        : p >= 0.995 && !mat.userData.origTransparent;
-      if (p >= 0.995) {
+      if (p >= 0.999) {
+        mat.transparent = mat.userData.origTransparent;
+        mat.opacity = mat.userData.origOpacity;
+        mat.depthWrite = !mat.userData.origTransparent;
+      } else {
+        const easedAlpha = p * p * (3 - 2 * p);
+        const targetAlpha = THREE.MathUtils.lerp(0.08, mat.userData.origOpacity, easedAlpha);
+        mat.transparent = true;
+        mat.opacity = targetAlpha;
+        // Lock depthWrite at 0.90 so overlapping panels settle depth cleanly before transparent turns off at 0.999
+        mat.depthWrite = p >= 0.90 && !mat.userData.origTransparent;
+      }
+      if (!mat.userData.carLightActive) {
         mat.emissive.copy(mat.userData.origEmissive);
         mat.emissiveIntensity = mat.userData.origEmissiveIntensity;
-      } else {
-        mat.emissive.setHex(emissiveHex);
-        mat.emissiveIntensity = emissivePeak * (1.0 - p);
       }
     };
 
@@ -3368,43 +3426,76 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
         mat.transparent = mat.userData.origTransparent;
         mat.opacity = mat.userData.origOpacity;
         mat.depthWrite = !mat.userData.origTransparent;
-        mat.emissive.copy(mat.userData.origEmissive);
-        mat.emissiveIntensity = mat.userData.origEmissiveIntensity;
+        if (!mat.userData.carLightActive) {
+          mat.emissive.copy(mat.userData.origEmissive);
+          mat.emissiveIntensity = mat.userData.origEmissiveIntensity;
+        }
       }
     };
 
-    if (introXrayInternalP !== null && introXrayExteriorP !== null && introXrayExteriorP < 0.995) {
-      xrayWasApplied = true;
-      for (const part of partsRef.current) {
-        const isInternal =
-          part.isQBranch ||
-          part.subsystem === 'powertrain' ||
-          part.subsystem === 'cabin' ||
-          part.subsystem === 'qbranch_weapons' ||
-          part.subsystem === 'qbranch_gadgets' ||
-          part.subsystem === 'qbranch_cockpit';
-        const p = isInternal ? introXrayInternalP : introXrayExteriorP;
-        const baseAlpha = isInternal ? 0.44 : 0.085;
-        const emissiveHex = part.isQBranch ? 0xd4af37 : 0x38bdf8;
-        const emissivePeak = isInternal ? 0.24 : 0.08;
-        part.originalMaterials.forEach((mat) =>
-          applyXrayMat(mat, p, baseAlpha, emissiveHex, emissivePeak, isInternal)
+    const isExteriorShellForXray = (part: (typeof partsRef.current)[number]) => {
+      if (
+        part.subsystem === 'powertrain' ||
+        part.subsystem === 'cabin' ||
+        part.subsystem === 'qbranch_weapons' ||
+        part.subsystem === 'qbranch_cockpit'
+      ) {
+        return false;
+      }
+      if (part.subsystem === 'qbranch_gadgets') {
+        const lower = `${part.label} ${part.meshName}`.toLowerCase();
+        return (
+          lower.includes('plate') ||
+          lower.includes('overrider') ||
+          lower.includes('roof') ||
+          lower.includes('taillight') ||
+          lower.includes('lamp') ||
+          lower.includes('spinner')
         );
       }
-      for (const comp of companionPartsRef.current) {
-        const mats = Array.isArray(comp.mesh.material) ? comp.mesh.material : [comp.mesh.material];
-        mats.forEach((mat) =>
-          applyXrayMat(mat, introXrayInternalP!, 0.44, 0xd4af37, 0.24, true)
-        );
+      return true;
+    };
+
+    if (introXrayActiveTime !== null) {
+      currentXrayTime = introXrayActiveTime;
+    } else if (xrayWasApplied && currentXrayTime < 4.6) {
+      // Smoothly finish the wave if user skips or switches mode mid-X-Ray
+      currentXrayTime = Math.min(4.6, Math.max(currentXrayTime, 1.45) + Math.max(dt, 0.016) * 6.5);
+    }
+
+    if (currentXrayTime >= 0 && currentXrayTime < 4.6) {
+      xrayWasApplied = true;
+      const shouldUpdate =
+        lastAppliedXrayTime < 0 ||
+        currentXrayTime >= 1.45 ||
+        Math.abs(currentXrayTime - lastAppliedXrayTime) > 0.01;
+      if (shouldUpdate) {
+        lastAppliedXrayTime = currentXrayTime;
+        const smootherstep = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
+        for (const part of partsRef.current) {
+          if (!isExteriorShellForXray(part)) continue;
+          let zNorm = xrayPartZNorm.get(part.id);
+          if (zNorm === undefined) {
+            xrayTmpBox.setFromObject(part.mesh);
+            if (!xrayTmpBox.isEmpty()) {
+              xrayTmpBox.getCenter(xrayTmpCenter);
+              zNorm = THREE.MathUtils.clamp((2.35 - xrayTmpCenter.z) / 4.7, 0, 1);
+            } else {
+              zNorm = 0.5;
+            }
+            xrayPartZNorm.set(part.id, zNorm);
+          }
+          // Front-to-rear spatial wave: nose starts at 1.45s, tail starts at 3.10s, each part fades over 1.45s
+          const partStart = 1.45 + zNorm * 1.65;
+          const localP = smootherstep(THREE.MathUtils.clamp((currentXrayTime - partStart) / 1.45, 0, 1));
+          part.originalMaterials.forEach((mat) => applyXrayMat(mat, localP));
+        }
       }
     } else if (xrayWasApplied) {
       xrayWasApplied = false;
+      lastAppliedXrayTime = -99.0;
       for (const part of partsRef.current) {
         part.originalMaterials.forEach(restoreXrayMat);
-      }
-      for (const comp of companionPartsRef.current) {
-        const mats = Array.isArray(comp.mesh.material) ? comp.mesh.material : [comp.mesh.material];
-        mats.forEach(restoreXrayMat);
       }
     }
 
