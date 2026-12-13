@@ -777,7 +777,7 @@ return (
               007
             </span>
             <span className="font-display-bj text-xs font-bold tracking-[0.22em] text-[#D4AF37]">
-              DB5 // GOLDFINGER ATLAS
+              DB5 ATLAS
             </span>
             <span className="flex items-center gap-1 ml-1" aria-hidden="true">
               <span className="w-1.5 h-1.5 rounded-full bg-[#a29f8d]" />
