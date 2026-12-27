@@ -3,19 +3,23 @@ import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App';
 import { DraggableLogoLab } from './components/DraggableLogoLab';
+import { LineIllustrationStudio } from './components/LineIllustrationStudio';
 
-function isLogoLabActive(): boolean {
-  return (
-    window.location.hash === '#logo-lab' ||
-    new URLSearchParams(window.location.search).get('lab') === 'logo'
-  );
+type ActiveRoute = 'car' | 'logo-lab' | 'line-studio';
+
+function getActiveRoute(): ActiveRoute {
+  const hash = window.location.hash;
+  const labParam = new URLSearchParams(window.location.search).get('lab');
+  if (hash === '#logo-lab' || labParam === 'logo') return 'logo-lab';
+  if (hash === '#line-studio' || labParam === 'lines') return 'line-studio';
+  return 'car';
 }
 
 function Root() {
-  const [showLab, setShowLab] = useState(isLogoLabActive);
+  const [route, setRoute] = useState<ActiveRoute>(getActiveRoute);
 
   useEffect(() => {
-    const sync = () => setShowLab(isLogoLabActive());
+    const sync = () => setRoute(getActiveRoute());
     window.addEventListener('hashchange', sync);
     window.addEventListener('popstate', sync);
     return () => {
@@ -24,13 +28,26 @@ function Root() {
     };
   }, []);
 
-  if (showLab) {
+  const goTo = (next: ActiveRoute) => {
+    if (next === 'car') {
+      window.history.pushState(null, '', window.location.pathname);
+    } else if (next === 'logo-lab') {
+      window.history.pushState(null, '', `${window.location.pathname}#logo-lab`);
+    } else {
+      window.history.pushState(null, '', `${window.location.pathname}#line-studio`);
+    }
+    setRoute(next);
+  };
+
+  if (route === 'logo-lab') {
+    return <DraggableLogoLab onBackToCar={() => goTo('car')} />;
+  }
+
+  if (route === 'line-studio') {
     return (
-      <DraggableLogoLab
-        onBackToCar={() => {
-          window.history.pushState(null, '', window.location.pathname);
-          setShowLab(false);
-        }}
+      <LineIllustrationStudio
+        onBackToCar={() => goTo('car')}
+        onOpenLogoLab={() => goTo('logo-lab')}
       />
     );
   }
