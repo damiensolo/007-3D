@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { classifyMesh, SubsystemId } from '../data/db5Catalog';
 import { createBrowningGunRig, GunRig, updateBrowningGunRig } from './BrowningGunAssembly';
@@ -895,8 +896,9 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
       cameraGoalRef.current = null;
     });
 
-    // Load DB5 GLB
+    // Load DB5 GLB (Meshopt + WebP compressed)
     const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
     let disposed = false;
     const yieldFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
@@ -2774,16 +2776,15 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
       : internalParts.map((p) => p.mesh);
 
     if (onLoadProgressRef.current) {
-      onLoadProgressRef.current(93);
+      onLoadProgressRef.current(94);
     }
     await yieldFrame();
     if (disposed) return;
 
-    // Stage 5A: Temporarily expose all initially-hidden & exploded-only meshes (gunCarriage, muzzleFlash, roof trim,
-    // tyre slasher shafts, oil linkage arms, and interior reflection meshes) so renderer.compile + warmup frame 0
-    // upload 100% of VBOs and shader programs before Intro A ever starts.
+    // Stage 5A: Temporarily expose initially-hidden meshes (gunCarriage, muzzleFlash, roof trim,
+    // tyre slasher shafts, oil linkage arms) so async shader compilation uploads programs
+    // without blocking the main thread or rendering redundant reflection passes.
     const toggleHiddenMeshesForWarmup = (show: boolean) => {
-      forceFullReflectionWarmup = show;
       for (const rig of gunRigsRef.current) {
         rig.gunCarriage.visible = show;
         rig.muzzleFlash.visible = show;
@@ -2804,79 +2805,71 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
     };
 
     toggleHiddenMeshesForWarmup(true);
-    camera.position.set(4.2, 2.0, 4.6);
-    controls.target.set(0, 0.65, 0);
-    controls.update();
+    applyInitialIntroCamera();
     renderer.shadowMap.needsUpdate = true;
-    renderer.compile(scene, camera);
+    await renderer.compileAsync(scene, camera);
+    if (disposed) return;
+    if (onLoadProgressRef.current) onLoadProgressRef.current(96);
     await yieldFrame();
     if (disposed) return;
-    renderer.render(scene, camera);
     toggleHiddenMeshesForWarmup(false);
 
-    // Pre-warm ghosted transparent shader state on exterior parts so Intro C (X-Ray) and Isolate Mode
-    // never trigger a first-frame shader/pipeline stall.
-    await yieldFrame();
-    if (disposed) return;
-    const isXrayExteriorShell = (part: (typeof internalParts)[number]) => {
-      if (
-        part.subsystem === 'powertrain' ||
-        part.subsystem === 'cabin' ||
-        part.subsystem === 'qbranch_weapons' ||
-        part.subsystem === 'qbranch_cockpit'
-      ) {
-        return false;
-      }
-      if (part.subsystem === 'qbranch_gadgets') {
-        const lower = `${part.label} ${part.meshName}`.toLowerCase();
-        return (
-          lower.includes('plate') ||
-          lower.includes('overrider') ||
-          lower.includes('roof') ||
-          lower.includes('taillight') ||
-          lower.includes('lamp') ||
-          lower.includes('spinner')
-        );
-      }
-      return true;
-    };
-
-    const warmedTransparentMats: THREE.Material[] = [];
-    for (const part of internalParts) {
-      if (!isXrayExteriorShell(part)) continue;
-      for (const mat of part.originalMaterials) {
+    // Pre-warm ghosted transparent shader state only when starting directly in X-Ray mode
+    if (introModeRef.current === 'xray') {
+      const isXrayExteriorShell = (part: (typeof internalParts)[number]) => {
         if (
-          (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial) &&
-          !mat.userData.origTransparent
+          part.subsystem === 'powertrain' ||
+          part.subsystem === 'cabin' ||
+          part.subsystem === 'qbranch_weapons' ||
+          part.subsystem === 'qbranch_cockpit'
         ) {
-          mat.transparent = true;
-          mat.opacity = 0.08;
-          mat.depthWrite = false;
-          warmedTransparentMats.push(mat);
+          return false;
+        }
+        if (part.subsystem === 'qbranch_gadgets') {
+          const lower = `${part.label} ${part.meshName}`.toLowerCase();
+          return (
+            lower.includes('plate') ||
+            lower.includes('overrider') ||
+            lower.includes('roof') ||
+            lower.includes('taillight') ||
+            lower.includes('lamp') ||
+            lower.includes('spinner')
+          );
+        }
+        return true;
+      };
+
+      const warmedTransparentMats: THREE.Material[] = [];
+      for (const part of internalParts) {
+        if (!isXrayExteriorShell(part)) continue;
+        for (const mat of part.originalMaterials) {
+          if (
+            (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial) &&
+            !mat.userData.origTransparent
+          ) {
+            mat.transparent = true;
+            mat.opacity = 0.08;
+            mat.depthWrite = false;
+            warmedTransparentMats.push(mat);
+          }
+        }
+      }
+      if (warmedTransparentMats.length > 0) {
+        await renderer.compileAsync(scene, camera);
+        for (const mat of warmedTransparentMats) {
+          mat.transparent = mat.userData.origTransparent;
+          mat.opacity = mat.userData.origOpacity;
+          mat.depthWrite = !mat.userData.origTransparent;
         }
       }
     }
-    if (warmedTransparentMats.length > 0) {
-      renderer.render(scene, camera);
-      for (const mat of warmedTransparentMats) {
-        mat.transparent = mat.userData.origTransparent;
-        mat.opacity = mat.userData.origOpacity;
-        mat.depthWrite = !mat.userData.origTransparent;
-      }
-    }
 
-    if (onLoadProgressRef.current) onLoadProgressRef.current(97);
+    if (disposed) return;
+    if (onLoadProgressRef.current) onLoadProgressRef.current(98);
     await yieldFrame();
     if (disposed) return;
 
-    // Stage 5B: Render rear-3/4 and exact initial Intro pose with stowed visibility restored
-    camera.position.set(-4.2, 1.8, -4.6);
-    controls.target.set(0, 0.65, 0);
-    controls.update();
-    renderer.render(scene, camera);
-    await yieldFrame();
-    if (disposed) return;
-
+    // Stage 5B: Render exact initial Intro pose with stowed visibility restored
     applyInitialIntroCamera();
     renderer.shadowMap.needsUpdate = true;
     renderer.render(scene, camera);
@@ -2910,7 +2903,7 @@ export const DB5Viewport: React.FC<DB5ViewportProps> = ({
         onPartsLoaded([], err instanceof Error ? err.message : 'Failed to load 3D model');
       }
       );
-    }, 1850);
+    }, 0);
 
   // Raycasting for hover & click (throttled and skipped during intro/orbiting so 360k triangles aren't brute-forced every frame)
   const raycaster = new THREE.Raycaster();
